@@ -1,0 +1,33 @@
+{
+  "name": "kassa-project",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "bot": "node telegram-bot.js",
+    "test": "playwright test",
+    "test:api": "playwright test --project=api",
+    "test:e2e": "playwright test --project=e2e",
+    "test:report": "playwright show-report"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@discordapp/twemoji": "^16.0.1",
+    "@resvg/resvg-js": "^2.6.2",
+    "bcryptjs": "^3.0.3",
+    "dejavu-fonts-ttf": "^2.37.3",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "express-session": "^1.19.0",
+    "node-telegram-bot-api": "^1.2.0",
+    "pg": "^8.22.0",
+    "satori": "^0.28.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.62.1"
+  }
+}
