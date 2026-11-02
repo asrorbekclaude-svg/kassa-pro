@@ -765,6 +765,7 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
     if (item is Product) return item.id;
     if (item is CurrencyRate) return item.id;
     if (item is TgAccount) return item.id;
+    if (item is LivestockAnimalCard) return item.id;
     throw StateError('Unknown item type: $item');
   }
 
