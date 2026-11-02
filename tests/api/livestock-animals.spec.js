@@ -24,6 +24,15 @@ test.describe('Livestock animals', () => {
 
   const animals = async () => (await api.get(`/api/livestock-batches/${batchId}/animals`)).json();
 
+  async function addAnimal(tagNumber, purchaseCost, sex = 'qoy') {
+    const card = await api.post('/api/livestock-animals', {
+      data: { name: `Nom ${tagNumber}`, tagNumber: `${tag}-${tagNumber}`, sex, breed: 'Hisori', color: 'Oq', arrivalDate: addDays(-20) },
+    });
+    expect(card.status(), await card.text()).toBe(201);
+    const animalId = registry.track('livestock-animals', (await card.json()).id);
+    return api.post(`/api/livestock-batches/${batchId}/animals`, { data: { animalId, purchaseCost } });
+  }
+
   test.beforeAll(async ({ playwright, baseURL }) => {
     api = await loginContext(playwright, baseURL);
     registry = new Registry(api);
@@ -81,19 +90,41 @@ test.describe('Livestock animals', () => {
     await api.dispose();
   });
 
-  test('adds a range, rejects duplicates and exceeding the head count', async () => {
-    const ok = await api.post(`/api/livestock-batches/${batchId}/animals`, { data: { tagsText: '1001-1003' } });
-    expect(ok.status(), await ok.text()).toBe(201);
-    const ramRes = await api.post(`/api/livestock-batches/${batchId}/animals`, { data: { tagsText: 'R7', sex: 'qochqor' } });
-    expect(ramRes.status(), await ramRes.text()).toBe(201);
+  test('cards live outside a batch; a batch picks them and rejects too many', async () => {
+    for (const number of ['1001', '1002', '1003']) expect((await addAnimal(number, 100)).status()).toBe(201);
+    expect((await addAnimal('R7', 100, 'qochqor')).status()).toBe(201);
 
-    expect((await api.post(`/api/livestock-batches/${batchId}/animals`, { data: { tagsText: '1001' } })).status()).toBe(400);
-    expect((await api.post(`/api/livestock-batches/${batchId}/animals`, { data: { tagsText: '2001, 2002' } })).status()).toBe(400);
+    const duplicate = await api.post('/api/livestock-animals', { data: { name: 'x', tagNumber: `${tag}-1001`, sex: 'qoy' } });
+    expect(duplicate.status()).toBe(409);
+
+    const free = await api.post('/api/livestock-animals', { data: { name: 'Bo‘sh', tagNumber: `${tag}-FREE`, sex: 'qoy' } });
+    expect(free.status(), await free.text()).toBe(201);
+    const freeId = registry.track('livestock-animals', (await free.json()).id);
+    const available = await (await api.get('/api/livestock-animals-available')).json();
+    expect(available.map((a) => a.id)).toContain(freeId);
+
+    const noPrice = await api.post(`/api/livestock-batches/${batchId}/animals`, { data: { animalId: freeId } });
+    expect(noPrice.status()).toBe(400);
 
     const rows = await animals();
-    expect(rows.map((r) => r.tag_number)).toEqual(['R7', '1001', '1002', '1003']);
+    expect(rows).toHaveLength(4);
+    expect(rows[0].breed).toBe('Hisori');
     ewes = rows.filter((r) => r.sex === 'qoy');
     ram = rows.find((r) => r.sex === 'qochqor');
+
+    // Partiyada 5 bosh: 5-chi sig'adi, 6-chi sig'maydi.
+    expect((await api.post(`/api/livestock-batches/${batchId}/animals`, { data: { animalId: freeId, purchaseCost: 100 } })).status()).toBe(201);
+    expect((await addAnimal('OVER', 100)).status()).toBe(400);
+
+    // Partiyadan olinsa karta o'chmaydi. Hozircha 4 tasi bilan davom etiladi.
+    expect((await api.delete(`/api/livestock-batches/${batchId}/animals/${freeId}`)).status()).toBe(200);
+    expect((await api.get('/api/livestock-animals')).status()).toBe(200);
+    const cards = await (await api.get('/api/livestock-animals')).json();
+    expect(cards.find((c) => c.id === freeId).tag_number).toBe(`${tag}-FREE`);
+  });
+
+  test('a card inside a batch cannot be deleted', async () => {
+    expect((await api.delete(`/api/livestock-animals/${ewes[2].id}`)).status()).toBe(400);
   });
 
   test('releases to pasture and back', async () => {
@@ -132,9 +163,9 @@ test.describe('Livestock animals', () => {
     expect(notRam.status()).toBe(400);
 
     const alerts = (await (await api.get('/api/livestock-birth-alerts')).json()).filter((a) => a.livestock_batch_id === batchId);
-    expect(alerts.map((a) => a.ewe_tag)).toEqual(['1001']);
+    expect(alerts.map((a) => a.ewe_tag)).toEqual([`${tag}-1001`]);
     expect(alerts[0].days_left).toBe(5);
-    expect(alerts[0].ram_tag).toBe('R7');
+    expect(alerts[0].ram_tag).toBe(`${tag}-R7`);
     matingId = alerts[0].id;
   });
 
@@ -169,7 +200,7 @@ test.describe('Livestock animals', () => {
       ...extra,
     });
 
-    // 5 boshdan 4 tasi raqamlangan: 2 tasini raqamsiz sotib bo'lmaydi.
+    // 5 boshdan 4 tasi tanlangan: 2 tasini raqamsiz sotib bo'lmaydi.
     expect((await api.post('/api/livestock-sales', { data: sale({ headCount: 2 }) })).status()).toBe(400);
 
     const res = await api.post('/api/livestock-sales', { data: sale({ headCount: 1, animals: [{ id: ewes[2].id, price: 150 }] }) });
@@ -179,7 +210,7 @@ test.describe('Livestock animals', () => {
     const row = (await animals()).find((r) => r.id === ewes[2].id);
     expect(row.livestock_sale_id).toBe(saleId);
     const sales = await (await api.get(`/api/livestock-sales?batchId=${batchId}`)).json();
-    expect(sales[0].animal_tags).toEqual(['1003']);
+    expect(sales[0].animal_tags).toEqual([`${tag}-1003`]);
     expect(Number(sales[0].sale_amount)).toBe(150);
 
     expect((await api.post('/api/livestock-sales', { data: sale({ headCount: 1, animals: [{ id: ewes[2].id, price: 150 }] }) })).status()).toBe(400);

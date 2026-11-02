@@ -1994,10 +1994,46 @@ class LivestockBatch {
   }
 }
 
+/// Ma'lumotlar > Chorvachilik > Hayvonlar: kompaniya kartotekasidagi hayvon.
+class LivestockAnimalCard {
+  final int id;
+  final String tagNumber;
+  final String name;
+  final String sex; // 'qoy' | 'qochqor'
+  final String? breed;
+  final String? color;
+  final String? arrivalDate;
+
+  LivestockAnimalCard({
+    required this.id,
+    required this.tagNumber,
+    required this.name,
+    required this.sex,
+    this.breed,
+    this.color,
+    this.arrivalDate,
+  });
+
+  factory LivestockAnimalCard.fromJson(Map<String, dynamic> json) {
+    return LivestockAnimalCard(
+      id: json['id'] as int,
+      tagNumber: json['tag_number'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      sex: json['sex'] as String? ?? 'qoy',
+      breed: json['breed'] as String?,
+      color: json['color'] as String?,
+      arrivalDate: json['arrival_date'] as String?,
+    );
+  }
+}
+
 /// One numbered animal of a Partiya (quloq birkasi raqami bilan).
 class LivestockAnimal {
   final int id;
   final String tagNumber;
+  final String name;
+  final String? breed;
+  final String? color;
   final String sex; // 'qoy' | 'qochqor'
   final bool onPasture;
   final String? pastureReleasedAt;
@@ -2015,6 +2051,9 @@ class LivestockAnimal {
   LivestockAnimal({
     required this.id,
     required this.tagNumber,
+    this.name = '',
+    this.breed,
+    this.color,
     required this.sex,
     required this.onPasture,
     this.pastureReleasedAt,
@@ -2034,6 +2073,9 @@ class LivestockAnimal {
     return LivestockAnimal(
       id: json['id'] as int,
       tagNumber: json['tag_number'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      breed: json['breed'] as String?,
+      color: json['color'] as String?,
       sex: json['sex'] as String? ?? 'qoy',
       onPasture: json['on_pasture'] as bool? ?? false,
       pastureReleasedAt: json['pasture_released_at'] as String?,

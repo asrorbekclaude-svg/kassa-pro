@@ -391,6 +391,7 @@ const RESOURCE_ICON = {
   branches: 'building',
   regions: 'building',
   warehouses: 'building',
+  'livestock-animals': 'usersRound',
   currencies: 'coin',
   'currency-rates': 'coin',
   'cash-register-types': 'wallet',
@@ -2336,6 +2337,29 @@ const RESOURCE_CONFIG = {
     label: 'Hudud',
     parents: [{ key: 'parentId', dbKey: 'parent_id', label: 'Filial', source: 'branches' }],
   },
+  'livestock-animals': {
+    label: 'Hayvonlar',
+    nameLast: true,
+    parents: [],
+    extraFields: [
+      { key: 'tagNumber', dbKey: 'tag_number', label: 'Maxsus raqami', type: 'text', required: true, excludeFromName: true },
+      {
+        key: 'sex',
+        dbKey: 'sex',
+        label: 'Turi',
+        type: 'select',
+        required: true,
+        excludeFromName: true,
+        options: [
+          { value: 'qoy', label: "Qo'y" },
+          { value: 'qochqor', label: "Qo'chqor" },
+        ],
+      },
+      { key: 'breed', dbKey: 'breed', label: 'Zoti', type: 'text', excludeFromName: true },
+      { key: 'color', dbKey: 'color', label: 'Rangi', type: 'text', excludeFromName: true },
+      { key: 'arrivalDate', dbKey: 'arrival_date', label: 'Qachon kelgani', type: 'date', excludeFromName: true },
+    ],
+  },
   warehouses: {
     label: 'Ombor',
     parents: [{ key: 'parentId', dbKey: 'parent_id', label: 'Hudud', source: 'regions' }],
@@ -2474,6 +2498,7 @@ const DATA_CATEGORIES = [
   { key: 'investors', label: 'Investorlar', resources: ['investors'] },
   { key: 'fixed-assets', label: 'Asosiy vositalar', resources: ['fixed-asset-types', 'fixed-assets'] },
   { key: 'products', label: 'Mahsulotlar', resources: ['product-types', 'brands', 'units', 'products'] },
+  { key: 'livestock', label: 'Chorvachilik', resources: ['livestock-animals'] },
   { key: 'users', label: 'Foydalanuvchilar', resources: ['users'] },
   { key: 'tg-accounts', label: 'Tg Account', resources: ['tg-accounts'] },
 ];
@@ -3417,6 +3442,17 @@ function getRowMeta(config, row) {
   }
   if (activeResource === 'cash-registers') {
     return [row.currency_name, row.type_name, `Qoldiq: ${amountFormatter.format(row.current_balance)}`]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  if (activeResource === 'livestock-animals') {
+    return [
+      `№${row.tag_number}`,
+      LIVESTOCK_SEX_LABELS[row.sex],
+      row.breed,
+      row.color,
+      row.arrival_date ? livestockDateLabel(row.arrival_date) : null,
+    ]
       .filter(Boolean)
       .join(' · ');
   }
@@ -7911,13 +7947,10 @@ async function renderLivestockAnimalsPanel(row) {
     <p class="item-meta" data-role="stats"></p>
     <p class="form-error" data-role="error"></p>
     <div class="form-row">
-      <div class="form-field"><label for="animal-tags">Raqamlar</label><input type="text" id="animal-tags" placeholder="1001, 1002 yoki 1001-1050" /></div>
-      <div class="form-field"><label for="animal-sex">Jinsi</label>
-        <select id="animal-sex"><option value="qoy">Qo'y</option><option value="qochqor">Qo'chqor</option></select>
-      </div>
+      <div class="form-field"><label for="animal-pick">Hayvon (Ma'lumotlar bo'limidan)</label><select id="animal-pick"></select></div>
       <div class="form-field"><label for="animal-price">Narxi (${row.currency_name})</label><input type="number" min="0" step="any" id="animal-price" /></div>
     </div>
-    <button type="button" class="secondary-btn" data-action="add">+ Raqam qo'shish</button>
+    <button type="button" class="secondary-btn" data-action="add">+ Partiyaga qo'shish</button>
     <p class="item-meta livestock-warning" data-role="cost-warning"></p>
     <div class="form-field"><label for="animal-search">Qidirish</label><input type="text" id="animal-search" placeholder="Raqam bo'yicha" /></div>
     <label class="livestock-select-all"><input type="checkbox" data-role="select-all" /> Barchasini tanlash</label>
@@ -7984,17 +8017,18 @@ async function renderLivestockAnimalsPanel(row) {
             <li>
               <label>
                 <input type="checkbox" data-animal-id="${a.id}" ${a.livestock_sale_id ? 'disabled' : ''} ${selected.has(a.id) ? 'checked' : ''} />
-                <strong>${a.tag_number}</strong> <span class="item-meta">${LIVESTOCK_SEX_LABELS[a.sex]} · ${livestockAnimalStatusLabel(a)}</span>
+                <strong>${a.tag_number}</strong> ${a.name || ''}
+                <span class="item-meta">${[LIVESTOCK_SEX_LABELS[a.sex], a.breed, a.color, livestockAnimalStatusLabel(a)].filter(Boolean).join(' · ')}</span>
               </label>
               <span class="item-meta">${livestockAnimalCostLabel(a)}</span>
               ${a.livestock_sale_id
                 ? ''
                 : html`<input type="number" min="0" step="any" class="livestock-price" aria-label="Narxi" placeholder="Narxi" data-price-id="${a.id}" value="${priceDrafts.has(a.id) ? priceDrafts.get(a.id) : Number(a.purchase_cost) || ''}" />
-                    <button type="button" class="livestock-link danger" data-delete-animal="${a.id}">O'chirish</button>`}
+                    <button type="button" class="livestock-link danger" data-delete-animal="${a.id}">Partiyadan olish</button>`}
             </li>
           `
         )}`
-      : html`<li class="item-meta">${animals.length ? 'Topilmadi' : "Hali raqam qo'shilmagan"}</li>`;
+      : html`<li class="item-meta">${animals.length ? 'Topilmadi' : "Hali hayvon tanlanmagan"}</li>`;
     drawSelected();
   }
 
@@ -8033,11 +8067,17 @@ async function renderLivestockAnimalsPanel(row) {
   }
 
   async function reload() {
-    const [animalRows, matings, rams] = await Promise.all([
+    const [animalRows, matings, rams, available] = await Promise.all([
       apiRequest(`${batchUrl}/animals`),
       apiRequest(`${batchUrl}/matings`),
       apiRequest('/api/livestock-rams'),
+      apiRequest('/api/livestock-animals-available'),
     ]);
+    panel.querySelector('#animal-pick').innerHTML = available.length
+      ? html`<option value="">Tanlang...</option>${available.map(
+          (a) => html`<option value="${a.id}">${[a.tag_number, a.name, LIVESTOCK_SEX_LABELS[a.sex], a.breed, a.color].filter(Boolean).join(' · ')}</option>`
+        )}`
+      : "<option value=\"\">Bo'sh hayvon yo'q: Ma'lumotlar > Chorvachilik</option>";
     animals = animalRows;
     const sellable = new Set(animals.filter((a) => !a.livestock_sale_id).map((a) => a.id));
     [...selected].forEach((id) => sellable.has(id) || selected.delete(id));
@@ -8099,13 +8139,13 @@ async function renderLivestockAnimalsPanel(row) {
     const { action, deleteAnimal, birth, fail, deleteMating, birthSave } = target.dataset;
     if (action === 'add') {
       run(async () => {
-        const tagsEl = panel.querySelector('#animal-tags');
+        const pickEl = panel.querySelector('#animal-pick');
+        const priceEl = panel.querySelector('#animal-price');
         await send(`${batchUrl}/animals`, 'POST', {
-          tagsText: tagsEl.value,
-          sex: panel.querySelector('#animal-sex').value,
-          purchaseCost: panel.querySelector('#animal-price').value,
+          animalId: pickEl.value ? Number(pickEl.value) : null,
+          purchaseCost: priceEl.value,
         });
-        tagsEl.value = '';
+        priceEl.value = '';
       });
     } else if (action === 'save-prices') {
       run(async () => {
@@ -8623,7 +8663,7 @@ async function renderLivestockSaleFormFields(row) {
       : [];
     saleAnimalsEl.innerHTML = html`${animals.map(
       (a) => html`<div class="livestock-sale-animal">
-        <label><input type="checkbox" value="${a.id}" /> ${a.tag_number}</label>
+        <label><input type="checkbox" value="${a.id}" /> ${[a.tag_number, a.name].filter(Boolean).join(' · ')}</label>
         <input type="number" min="0" step="any" placeholder="Narxi" aria-label="Narxi" data-sale-price="${a.id}" />
       </div>`
     )}`;

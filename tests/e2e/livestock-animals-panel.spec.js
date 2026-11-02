@@ -42,6 +42,9 @@ test.describe('Hujjatlar: Partiya animals panel', () => {
     });
     expect(batchRes.status(), await batchRes.text()).toBe(201);
     batchId = (await batchRes.json()).id;
+    for (const [number, sex] of [['1001', 'qoy'], ['1002', 'qoy'], ['R7', 'qochqor']]) {
+      await create('livestock-animals', { name: `Nom${number}`, tagNumber: `${tag}-${number}`, sex });
+    }
   });
 
   test.afterAll(async () => {
@@ -61,34 +64,35 @@ test.describe('Hujjatlar: Partiya animals panel', () => {
     const panel = page.locator('.livestock-panel');
     await expect(panel).toBeVisible();
 
-    await page.fill('#animal-tags', '1001-1003');
-    await panel.locator('[data-action="add"]').click();
-    await expect(panel.locator('[data-role="animals"] li')).toHaveCount(3);
-
-    await page.fill('#animal-tags', 'R7');
-    await page.selectOption('#animal-sex', 'qochqor');
-    await panel.locator('[data-action="add"]').click();
-    await expect(panel.locator('[data-role="animals"] li')).toHaveCount(4);
+    for (const number of ['1001', '1002', 'R7']) {
+      await page.locator('#animal-pick').selectOption({ label: new RegExp(`${tag}-${number}`) }).catch(async () => {
+        const value = await page.locator('#animal-pick option', { hasText: `${tag}-${number}` }).getAttribute('value');
+        await page.selectOption('#animal-pick', value);
+      });
+      await page.fill('#animal-price', '1000');
+      await panel.locator('[data-action="add"]').click();
+      await expect(panel.locator('[data-role="animals"]')).toContainText(`${tag}-${number}`);
+    }
 
     await panel.locator('[data-price-id]').first().fill('1200');
     await panel.locator('[data-action="save-prices"]').click();
     await expect(panel.locator('[data-role="animals"]')).toContainText('1 200');
 
-    await panel.locator('li', { hasText: '1001' }).locator('input[type="checkbox"]').check();
+    await panel.locator('li', { hasText: `${tag}-1001` }).locator('input[type="checkbox"]').check();
     await page.fill('#pasture-name', 'Togoldi');
     await panel.locator('[data-action="pasture-on"]').click();
-    await expect(panel.locator('li', { hasText: '1001' })).toContainText('Togoldi');
+    await expect(panel.locator('li', { hasText: `${tag}-1001` })).toContainText('Togoldi');
 
-    await panel.locator('li', { hasText: '1001' }).locator('input[type="checkbox"]').check();
-    await page.selectOption('#mating-ram', { label: `R7 (${tag}_Qoy)` });
+    await panel.locator('li', { hasText: `${tag}-1001` }).locator('input[type="checkbox"]').check();
+    await page.selectOption('#mating-ram', { label: `${tag}-R7 (NomR7)` });
     await page.fill('#mating-expected', new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10));
     await panel.locator('[data-action="mate"]').click();
-    await expect(panel.locator('.livestock-mating')).toContainText('1001');
+    await expect(panel.locator('.livestock-mating')).toContainText(`${tag}-1001`);
     await page.screenshot({ path: 'test-results/livestock-panel.png', fullPage: true });
 
     await page.reload();
     await page.click('.nav-item[data-view="dashboard"]');
-    await expect(page.locator('#dashboard-attention-list')).toContainText(`1001 · ${tag}_Qoy`);
+    await expect(page.locator('#dashboard-attention-list')).toContainText(`${tag}-1001 · ${tag}_Qoy`);
     await page.screenshot({ path: 'test-results/livestock-dashboard.png' });
 
     await page.click('.nav-item[data-view="documents"]');

@@ -23,7 +23,16 @@ test.describe('Livestock per-animal cost', () => {
   const expenseIds = [];
 
   const list = async () => (await api.get(`/api/livestock-batches/${batchId}/animals`)).json();
-  const byTag = (rows, value) => rows.find((r) => r.tag_number === value);
+  const byTag = (rows, value) => rows.find((r) => r.tag_number === `${tag}-${value}`);
+
+  async function addAnimal(tagNumber, purchaseCost, sex = 'qoy') {
+    const card = await api.post('/api/livestock-animals', {
+      data: { name: `Nom ${tagNumber}`, tagNumber: `${tag}-${tagNumber}`, sex, breed: 'Hisori', color: 'Oq', arrivalDate: addDays(-20) },
+    });
+    expect(card.status(), await card.text()).toBe(201);
+    const animalId = registry.track('livestock-animals', (await card.json()).id);
+    return api.post(`/api/livestock-batches/${batchId}/animals`, { data: { animalId, purchaseCost } });
+  }
   const batch = async () => (await (await api.get('/api/livestock-batches')).json()).find((b) => b.id === batchId);
 
   async function addExpense(date, amount) {
@@ -88,11 +97,11 @@ test.describe('Livestock per-animal cost', () => {
   });
 
   test('batch amount becomes the sum once every head is priced', async () => {
-    await api.post(`/api/livestock-batches/${batchId}/animals`, { data: { tagsText: 'A1', purchaseCost: 100 } });
-    await api.post(`/api/livestock-batches/${batchId}/animals`, { data: { tagsText: 'A2', purchaseCost: 200 } });
+    await addAnimal('A1', 100);
+    await addAnimal('A2', 200);
     expect(Number((await batch()).purchase_amount)).toBe(999);
 
-    await api.post(`/api/livestock-batches/${batchId}/animals`, { data: { tagsText: 'A3', purchaseCost: 300 } });
+    await addAnimal('A3', 300);
     expect(Number((await batch()).purchase_amount)).toBe(600);
 
     animals = await list();

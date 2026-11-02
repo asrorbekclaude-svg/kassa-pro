@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/app_bottom_sheet.dart';
 import '../widgets/cash_register_form_sheet.dart';
 import '../widgets/currency_rate_form_sheet.dart';
+import '../widgets/livestock_animal_form_sheet.dart';
 import '../widgets/lookup_form_sheet.dart';
 import '../widgets/product_form_sheet.dart';
 import '../widgets/tg_account_form_sheet.dart';
@@ -20,6 +21,7 @@ enum _ResourceKind {
   investor,
   currencyRate,
   tgAccount,
+  livestockAnimal,
 }
 
 class _ResourceConfig {
@@ -272,6 +274,18 @@ const _categories = <_Category>[
           label: 'Mahsulot',
           icon: Icons.inventory_2_rounded,
           kind: _ResourceKind.product),
+    ],
+  ),
+  _Category(
+    key: 'livestock',
+    label: 'Chorvachilik',
+    icon: Icons.pets_rounded,
+    resources: [
+      _ResourceConfig(
+          route: 'livestock-animals',
+          label: 'Hayvonlar',
+          icon: Icons.pets_rounded,
+          kind: _ResourceKind.livestockAnimal),
     ],
   ),
   _Category(
@@ -618,6 +632,8 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
         return ApiClient.instance.getCurrencyRates();
       case _ResourceKind.tgAccount:
         return ApiClient.instance.getTgAccounts();
+      case _ResourceKind.livestockAnimal:
+        return ApiClient.instance.getLivestockAnimalCards();
     }
   }
 
@@ -668,6 +684,10 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
       case _ResourceKind.tgAccount:
         sheet = TgAccountFormSheet(existing: existing as TgAccount);
         break;
+      case _ResourceKind.livestockAnimal:
+        sheet =
+            LivestockAnimalFormSheet(existing: existing as LivestockAnimalCard?);
+        break;
     }
     final saved = await showAppFormSheet<bool>(context, (_) => sheet);
     if (saved == true) _reload();
@@ -693,6 +713,10 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
       case _ResourceKind.product:
         title = (item as Product).name;
         action = () => ApiClient.instance.deleteProduct(item.id);
+        break;
+      case _ResourceKind.livestockAnimal:
+        title = (item as LivestockAnimalCard).tagNumber;
+        action = () => ApiClient.instance.deleteLookup(_config.route, item.id);
         break;
       case _ResourceKind.currencyRate:
         title = (item as CurrencyRate).name;
@@ -899,6 +923,22 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
           child: ListTile(
             leading: _leadingIcon,
             title: Text(row.displayName),
+            subtitle: Text(subtitleParts),
+          ),
+        );
+        break;
+      case _ResourceKind.livestockAnimal:
+        final row = item as LivestockAnimalCard;
+        final subtitleParts = [
+          row.sex == 'qochqor' ? "Qo'chqor" : "Qo'y",
+          row.breed,
+          row.color,
+          row.arrivalDate?.split('-').reversed.join('.'),
+        ].where((p) => p != null && p.isNotEmpty).join(' · ');
+        tile = Card(
+          child: ListTile(
+            leading: _leadingIcon,
+            title: Text('${row.tagNumber} · ${row.name}'),
             subtitle: Text(subtitleParts),
           ),
         );

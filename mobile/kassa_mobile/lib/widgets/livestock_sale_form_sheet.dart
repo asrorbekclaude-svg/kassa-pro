@@ -275,7 +275,9 @@ class _LivestockSaleFormSheetState extends State<LivestockSaleFormSheet> {
                   spacing: 6,
                   children: _animals
                       .map((a) => FilterChip(
-                            label: Text(a.tagNumber),
+                            label: Text([a.tagNumber, a.name]
+                                .where((s) => s.isNotEmpty)
+                                .join(' · ')),
                             selected: _animalPrices.containsKey(a.id),
                             onSelected: (selected) =>
                                 _toggleAnimal(a.id, selected),

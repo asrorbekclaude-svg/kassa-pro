@@ -644,12 +644,42 @@ class ApiClient {
     });
   }
 
-  Future<void> addLivestockAnimals(
-      int batchId, String tagsText, String sex, double? purchaseCost) {
+  Future<List<LivestockAnimalCard>> getLivestockAnimalCards() {
+    return _run(() async {
+      final response = await _dio.get('/api/livestock-animals');
+      return (response.data as List)
+          .cast<Map<String, dynamic>>()
+          .map((row) => LivestockAnimalCard.fromJson(row))
+          .toList();
+    });
+  }
+
+  Future<List<LivestockAnimalCard>> getAvailableLivestockAnimals() {
+    return _run(() async {
+      final response = await _dio.get('/api/livestock-animals-available');
+      return (response.data as List)
+          .cast<Map<String, dynamic>>()
+          .map((row) => LivestockAnimalCard.fromJson(row))
+          .toList();
+    });
+  }
+
+  Future<void> saveLivestockAnimalCard(
+      int? id, Map<String, dynamic> payload) {
+    return _run(() async {
+      if (id == null) {
+        await _dio.post('/api/livestock-animals', data: payload);
+      } else {
+        await _dio.put('/api/livestock-animals/$id', data: payload);
+      }
+    });
+  }
+
+  Future<void> assignLivestockAnimal(
+      int batchId, int animalId, double purchaseCost) {
     return _run(() async {
       await _dio.post('/api/livestock-batches/$batchId/animals', data: {
-        'tagsText': tagsText,
-        'sex': sex,
+        'animalId': animalId,
         'purchaseCost': purchaseCost,
       });
     });

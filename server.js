@@ -398,7 +398,7 @@ async function syncTgAccountLinks(counterpartyType, counterpartyId, tgAccounts) 
 //                     platforma operatori tahrirlay/o'chira oladi; company_id
 //                     to'ldirilganlari esa faqat o'z kompaniyasiga ko'rinadi.
 // Yozilmasa - kompaniya bo'yicha filtrlanmaydi (umumiy).
-function registerLookupResource({ route, table, parent, extraFields, afterSave, tgAccountType, orgScope, passive }) {
+function registerLookupResource({ route, table, parent, extraFields, afterSave, tgAccountType, orgScope, passive, beforeDelete, duplicateMessage }) {
   const extras = extraFields || [];
   const selfIsCompanyColumn = orgScope === 'company' && parent && parent.column === 'company_id';
 
@@ -418,7 +418,7 @@ function registerLookupResource({ route, table, parent, extraFields, afterSave, 
   // ro'yxatlarida ko'rsatmaydi (app.js'dagi passiveOptions() ga qarang).
   const passiveSelect = passive ? ', t.is_passive' : '';
   const extraSelect = extras
-    .map((f) => (f.isValue ? `, t.${f.column} AS ${f.column}` : `, t.${f.column} AS ${f.column}, x_${f.column}.name AS ${f.column}_name`))
+    .map((f) => (f.select ? `, ${f.select} AS ${f.column}` : f.isValue ? `, t.${f.column} AS ${f.column}` : `, t.${f.column} AS ${f.column}, x_${f.column}.name AS ${f.column}_name`))
     .join('');
   const extraJoin = extras
     .filter((f) => !f.isValue)
@@ -596,7 +596,7 @@ function registerLookupResource({ route, table, parent, extraFields, afterSave, 
       const createdRow = await pool.query(`${rowSelectSql} WHERE t.id = $1`, [newId]);
       res.status(201).json(createdRow.rows[0] || { id: newId });
     } catch (error) {
-      handleDbError(res, error);
+      handleDbError(res, error, { duplicateMessage });
     }
   });
 
@@ -632,7 +632,7 @@ function registerLookupResource({ route, table, parent, extraFields, afterSave, 
       if (tgAccountType) await syncTgAccountLinks(tgAccountType, Number(req.params.id), body.tgAccounts);
       res.json({ ok: true });
     } catch (error) {
-      handleDbError(res, error);
+      handleDbError(res, error, { duplicateMessage });
     }
   });
 
@@ -647,6 +647,11 @@ function registerLookupResource({ route, table, parent, extraFields, afterSave, 
     // "platforma operatori", ya'ni BARCHA kompaniyalarni ko'radigan huquq.
     if (orgScope === 'companySelf' && req.companyId !== null) {
       res.status(403).json({ error: 'Kompaniyani o‘chirish huquqingiz yo‘q.' });
+      return;
+    }
+    const deleteError = beforeDelete ? await beforeDelete(req.params.id) : null;
+    if (deleteError) {
+      res.status(400).json({ error: deleteError });
       return;
     }
     try {
@@ -1479,6 +1484,32 @@ registerLookupResource({
   orgScope: 'regionParent',
 });
 registerLookupResource({ route: 'currencies', table: 'currencies', orgScope: 'companyShared' });
+// Hayvon kartasi: Maxsus raqami kompaniya ichida takrorlanmaydi. Partiyaga
+// biriktirish va narx - /api/livestock-batches/:id/animals orqali.
+registerLookupResource({
+  route: 'livestock-animals',
+  table: 'livestock_animals',
+  orgScope: 'company',
+  duplicateMessage: 'Bu raqamli hayvon allaqachon bor.',
+  extraFields: [
+    { bodyKey: 'tagNumber', column: 'tag_number', isValue: true, label: 'Maxsus raqami' },
+    { bodyKey: 'sex', column: 'sex', isValue: true, label: 'Turi' },
+    { bodyKey: 'breed', column: 'breed', isValue: true, label: 'Zoti', required: false },
+    { bodyKey: 'color', column: 'color', isValue: true, label: 'Rangi', required: false },
+    {
+      bodyKey: 'arrivalDate',
+      column: 'arrival_date',
+      isValue: true,
+      label: 'Qachon kelgani',
+      required: false,
+      select: "to_char(t.arrival_date, 'YYYY-MM-DD')",
+    },
+  ],
+  beforeDelete: async (id) => {
+    const result = await pool.query('SELECT livestock_batch_id FROM livestock_animals WHERE id = $1', [id]);
+    return result.rows[0]?.livestock_batch_id ? 'Bu hayvon partiyada, avval partiyadan oling.' : null;
+  },
+});
 
 // Kurs tarixi - ikkita valyuta orasida (currency_id "nimaning kursi",
 // base_currency_id "nimaga nisbatan"), sanama-sana. Ikkita alohida FK
@@ -5879,6 +5910,11 @@ app.delete('/api/livestock-batches/:id', requireAuth, requireDocPermission('dele
       res.status(400).json({ error: 'Bu partiyadan allaqachon sotuv qilingan, o‘chirib bo‘lmaydi.' });
       return;
     }
+    await pool.query(
+      `UPDATE livestock_animals SET purchase_cost = 0, on_pasture = false, pasture_released_at = NULL, pasture_name = NULL, herder_name = NULL
+       WHERE livestock_batch_id = $1`,
+      [req.params.id]
+    );
     await pool.query('DELETE FROM livestock_batches WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
   } catch (error) {
@@ -5935,7 +5971,8 @@ app.get('/api/livestock-batches/:id/animals', requireAuth, async (req, res) => {
     return;
   }
   const result = await pool.query(
-    `SELECT la.id, la.tag_number, la.sex, la.on_pasture, to_char(la.pasture_released_at, 'YYYY-MM-DD') AS pasture_released_at,
+    `SELECT la.id, la.tag_number, la.name, la.breed, la.color, to_char(la.arrival_date, 'YYYY-MM-DD') AS arrival_date,
+       la.sex, la.on_pasture, to_char(la.pasture_released_at, 'YYYY-MM-DD') AS pasture_released_at,
        la.pasture_name, la.herder_name, la.livestock_sale_id, ls.invoice_number AS sale_invoice_number,
        la.purchase_cost, la.sale_price, COALESCE(shares.total, 0) AS expense_cost, la.purchase_cost + COALESCE(shares.total, 0) AS total_cost,
        EXISTS (SELECT 1 FROM livestock_matings lm WHERE lm.ewe_id = la.id AND lm.status = 'pregnant') AS is_pregnant
@@ -5951,15 +5988,25 @@ app.get('/api/livestock-batches/:id/animals', requireAuth, async (req, res) => {
   res.json(result.rows);
 });
 
+// Partiyaga biriktirish uchun tanlov: hali hech qaysi partiyada bo'lmagan kartalar.
+app.get('/api/livestock-animals-available', requireAuth, async (req, res) => {
+  const companyScope = companyScopeSql(req, 'la.company_id', 1);
+  const result = await pool.query(
+    `SELECT la.id, la.tag_number, la.name, la.sex, la.breed, la.color
+     FROM livestock_animals la
+     WHERE la.livestock_batch_id IS NULL AND ${companyScope.sql}
+     ORDER BY length(la.tag_number), la.tag_number`,
+    companyScope.params
+  );
+  res.json(result.rows);
+});
+
+// Partiya ichida kartani tanlab narx yozish.
 app.post('/api/livestock-batches/:id/animals', requireAuth, requireDocPermission('edit'), async (req, res) => {
   const body = req.body || {};
-  const tags = parseAnimalTags(body.tagsText);
-  const sex = body.sex || 'qoy';
-  const purchaseCost = body.purchaseCost === undefined || body.purchaseCost === null || body.purchaseCost === '' ? 0 : Number(body.purchaseCost);
-  if (!Number.isFinite(purchaseCost) || purchaseCost < 0) return res.status(400).json({ error: 'Narx noto‘g‘ri.' });
-  if (tags === null) return res.status(400).json({ error: 'Raqamlar oralig‘i noto‘g‘ri.' });
-  if (!tags.length) return res.status(400).json({ error: 'Raqam kiritilishi shart.' });
-  if (!['qoy', 'qochqor'].includes(sex)) return res.status(400).json({ error: 'Jinsi noto‘g‘ri.' });
+  const purchaseCost = Number(body.purchaseCost);
+  if (!body.animalId) return res.status(400).json({ error: 'Hayvon tanlanishi shart.' });
+  if (!Number.isFinite(purchaseCost) || purchaseCost <= 0) return res.status(400).json({ error: 'Narx kiritilishi shart.' });
   if (!(await recordRegionInScope(req, 'livestock_batches', req.params.id))) {
     return res.status(404).json({ error: 'Topilmadi.' });
   }
@@ -5967,31 +6014,32 @@ app.post('/api/livestock-batches/:id/animals', requireAuth, requireDocPermission
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const batchResult = await client.query('SELECT remaining_head_count FROM livestock_batches WHERE id = $1 FOR UPDATE', [req.params.id]);
-    if (!batchResult.rows[0]) throw Object.assign(new Error('Partiya topilmadi.'), { userError: true });
-    const existing = await client.query(
-      'SELECT tag_number, livestock_sale_id FROM livestock_animals WHERE livestock_batch_id = $1',
+    const batchResult = await client.query(
+      `SELECT lb.remaining_head_count, b.company_id
+       FROM livestock_batches lb
+       JOIN regions r ON r.id = lb.region_id
+       JOIN branches b ON b.id = r.branch_id
+       WHERE lb.id = $1 FOR UPDATE OF lb`,
       [req.params.id]
     );
-    const existingTags = new Set(existing.rows.map((r) => r.tag_number));
-    const duplicates = tags.filter((t) => existingTags.has(t));
-    if (duplicates.length) {
-      throw Object.assign(new Error(`Bu raqamlar partiyada allaqachon bor: ${duplicates.slice(0, 10).join(', ')}`), { userError: true });
-    }
-    const unsold = existing.rows.filter((r) => r.livestock_sale_id === null).length;
-    const remaining = Number(batchResult.rows[0].remaining_head_count);
-    if (unsold + tags.length > remaining) {
-      throw Object.assign(new Error(`Partiyada ${remaining} bosh qolgan, ${unsold} tasi raqamlangan. Yana ${remaining - unsold} ta raqam qo‘shish mumkin.`), {
-        userError: true,
-      });
-    }
-    await client.query(
-      'INSERT INTO livestock_animals (livestock_batch_id, tag_number, sex, purchase_cost) SELECT $1, unnest($2::text[]), $3, $4',
-      [req.params.id, tags, sex, roundMoney(purchaseCost)]
+    if (!batchResult.rows[0]) throw Object.assign(new Error('Partiya topilmadi.'), { userError: true });
+    const numbered = await client.query(
+      'SELECT COUNT(*)::int AS count FROM livestock_animals WHERE livestock_batch_id = $1 AND livestock_sale_id IS NULL',
+      [req.params.id]
     );
+    const remaining = Number(batchResult.rows[0].remaining_head_count);
+    if (numbered.rows[0].count >= remaining) {
+      throw Object.assign(new Error(`Partiyada ${remaining} bosh qolgan, hammasi tanlangan.`), { userError: true });
+    }
+    const updated = await client.query(
+      `UPDATE livestock_animals SET livestock_batch_id = $1, purchase_cost = $2
+       WHERE id = $3 AND livestock_batch_id IS NULL AND company_id = $4`,
+      [req.params.id, roundMoney(purchaseCost), body.animalId, batchResult.rows[0].company_id]
+    );
+    if (!updated.rowCount) throw Object.assign(new Error('Bu hayvon topilmadi yoki boshqa partiyada.'), { userError: true });
     await syncLivestockBatchPurchase(client, req.params.id);
     await client.query('COMMIT');
-    res.status(201).json({ added: tags.length });
+    res.status(201).json({ ok: true });
   } catch (error) {
     await client.query('ROLLBACK');
     if (error.userError) {
@@ -6103,7 +6151,9 @@ app.delete('/api/livestock-batches/:id/animals/:animalId', requireAuth, requireD
       return;
     }
     const result = await pool.query(
-      'DELETE FROM livestock_animals WHERE id = $1 AND livestock_batch_id = $2 AND livestock_sale_id IS NULL',
+      `UPDATE livestock_animals SET livestock_batch_id = NULL, purchase_cost = 0, on_pasture = false,
+         pasture_released_at = NULL, pasture_name = NULL, herder_name = NULL
+       WHERE id = $1 AND livestock_batch_id = $2 AND livestock_sale_id IS NULL`,
       [req.params.animalId, req.params.id]
     );
     if (!result.rowCount) {
@@ -6116,17 +6166,16 @@ app.delete('/api/livestock-batches/:id/animals/:animalId', requireAuth, requireD
   }
 });
 
-// Qochirish uchun tanlov ro'yxati: qo'chqor boshqa partiyadan ham bo'lishi
-// mumkin, shuning uchun foydalanuvchi qamrovidagi barcha sotilmagan qo'chqorlar.
+// Qochirish uchun tanlov ro'yxati: qo'chqor boshqa partiyadan yoki partiyasiz
+// ham bo'lishi mumkin, shuning uchun kompaniyaning barcha sotilmagan qo'chqorlari.
 app.get('/api/livestock-rams', requireAuth, async (req, res) => {
-  const regionScope = regionScopeSql(req, 'lb.region_id', 1);
+  const companyScope = companyScopeSql(req, 'la.company_id', 1);
   const result = await pool.query(
-    `SELECT la.id, la.tag_number, lb.animal_name
+    `SELECT la.id, la.tag_number, la.name AS animal_name
      FROM livestock_animals la
-     JOIN livestock_batches lb ON lb.id = la.livestock_batch_id
-     WHERE la.sex = 'qochqor' AND la.livestock_sale_id IS NULL AND ${regionScope.sql}
+     WHERE la.sex = 'qochqor' AND la.livestock_sale_id IS NULL AND ${companyScope.sql}
      ORDER BY length(la.tag_number), la.tag_number`,
-    regionScope.params
+    companyScope.params
   );
   res.json(result.rows);
 });
@@ -6169,14 +6218,9 @@ app.post('/api/livestock-batches/:id/matings', requireAuth, requireDocPermission
   if (!(await recordRegionInScope(req, 'livestock_batches', req.params.id))) {
     return res.status(404).json({ error: 'Topilmadi.' });
   }
-  const ramResult = await pool.query(
-    `SELECT la.sex, la.livestock_sale_id, lb.region_id
-     FROM livestock_animals la JOIN livestock_batches lb ON lb.id = la.livestock_batch_id
-     WHERE la.id = $1`,
-    [ramId]
-  );
+  const ramResult = await pool.query('SELECT sex, livestock_sale_id, company_id FROM livestock_animals WHERE id = $1', [ramId]);
   const ram = ramResult.rows[0];
-  if (!ram || !regionIdInScope(req, ram.region_id) || ram.sex !== 'qochqor' || ram.livestock_sale_id !== null) {
+  if (!ram || (req.companyId !== null && ram.company_id !== req.companyId) || ram.sex !== 'qochqor' || ram.livestock_sale_id !== null) {
     return res.status(400).json({ error: 'Qo‘chqor topilmadi.' });
   }
 

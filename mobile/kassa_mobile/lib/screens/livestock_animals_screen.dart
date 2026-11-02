@@ -31,12 +31,12 @@ class LivestockAnimalsScreen extends StatefulWidget {
 }
 
 class _LivestockAnimalsScreenState extends State<LivestockAnimalsScreen> {
-  final _tagsController = TextEditingController();
   final _priceController = TextEditingController();
   final _searchController = TextEditingController();
   final Set<int> _selected = {};
 
-  String _sex = 'qoy';
+  int? _pickedAnimalId;
+  List<LivestockAnimalCard> _available = [];
   List<LivestockAnimal> _animals = [];
   List<LivestockMating> _matings = [];
   List<LivestockRam> _rams = [];
@@ -54,7 +54,6 @@ class _LivestockAnimalsScreenState extends State<LivestockAnimalsScreen> {
 
   @override
   void dispose() {
-    _tagsController.dispose();
     _priceController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -66,12 +65,17 @@ class _LivestockAnimalsScreenState extends State<LivestockAnimalsScreen> {
         ApiClient.instance.getLivestockAnimals(_batchId),
         ApiClient.instance.getLivestockMatings(_batchId),
         ApiClient.instance.getLivestockRams(),
+        ApiClient.instance.getAvailableLivestockAnimals(),
       ]);
       if (!mounted) return;
       setState(() {
         _animals = results[0] as List<LivestockAnimal>;
         _matings = results[1] as List<LivestockMating>;
         _rams = results[2] as List<LivestockRam>;
+        _available = results[3] as List<LivestockAnimalCard>;
+        if (!_available.any((a) => a.id == _pickedAnimalId)) {
+          _pickedAnimalId = null;
+        }
         final sellable =
             _animals.where((a) => !a.isSold).map((a) => a.id).toSet();
         _selected.retainWhere(sellable.contains);
@@ -110,13 +114,15 @@ class _LivestockAnimalsScreenState extends State<LivestockAnimalsScreen> {
   }
 
   Future<void> _addTags() async {
+    final animalId = _pickedAnimalId;
+    final price = double.tryParse(_priceController.text.replaceAll(',', '.'));
+    if (animalId == null || price == null || price <= 0) {
+      _showMessage('Hayvon tanlang va narx yozing.');
+      return;
+    }
     await _run(() async {
-      await ApiClient.instance.addLivestockAnimals(
-          _batchId,
-          _tagsController.text,
-          _sex,
-          double.tryParse(_priceController.text.replaceAll(',', '.')));
-      _tagsController.clear();
+      await ApiClient.instance.assignLivestockAnimal(_batchId, animalId, price);
+      _priceController.clear();
     });
   }
 
@@ -380,10 +386,24 @@ class _LivestockAnimalsScreenState extends State<LivestockAnimalsScreen> {
   Widget _buildAddRow() {
     return Column(
       children: [
-        TextField(
-          controller: _tagsController,
-          decoration: const InputDecoration(
-              labelText: 'Raqamlar', hintText: '1001, 1002 yoki 1001-1050'),
+        DropdownButtonFormField<int>(
+          key: ValueKey(_available.length),
+          initialValue: _pickedAnimalId,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Hayvon'),
+          hint: Text(_available.isEmpty
+              ? "Bo'sh hayvon yo'q: Ma'lumotlar > Chorvachilik"
+              : 'Tanlang'),
+          items: _available
+              .map((a) => DropdownMenuItem(
+                  value: a.id,
+                  child: Text(
+                      [a.tagNumber, a.name, _sexLabels[a.sex] ?? '', a.breed ?? '']
+                          .where((s) => s.isNotEmpty)
+                          .join(' · '),
+                      overflow: TextOverflow.ellipsis)))
+              .toList(),
+          onChanged: (value) => setState(() => _pickedAnimalId = value),
         ),
         const SizedBox(height: 8),
         Row(
@@ -393,22 +413,14 @@ class _LivestockAnimalsScreenState extends State<LivestockAnimalsScreen> {
                 controller: _priceController,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Narxi'),
+                decoration: InputDecoration(
+                    labelText: 'Narxi (${widget.batch.currencyName})'),
               ),
-            ),
-            const SizedBox(width: 8),
-            DropdownButton<String>(
-              value: _sex,
-              items: _sexLabels.entries
-                  .map((e) =>
-                      DropdownMenuItem(value: e.key, child: Text(e.value)))
-                  .toList(),
-              onChanged: (value) => setState(() => _sex = value ?? 'qoy'),
             ),
             IconButton(
               onPressed: _busy ? null : _addTags,
               icon: const Icon(Icons.add_circle_rounded),
-              tooltip: "Raqam qo'shish",
+              tooltip: "Partiyaga qo'shish",
             ),
           ],
         ),
@@ -431,10 +443,11 @@ class _LivestockAnimalsScreenState extends State<LivestockAnimalsScreen> {
                   _selected.remove(animal.id);
                 }
               }),
-      title: Text(animal.tagNumber,
+      title: Text(
+          [animal.tagNumber, animal.name].where((s) => s.isNotEmpty).join(' · '),
           style: const TextStyle(fontWeight: FontWeight.bold)),
       subtitle: Text(
-          '${_sexLabels[animal.sex]} · ${_animalStatus(animal)}\n${_animalCost(animal)}'),
+          '${[_sexLabels[animal.sex], animal.breed, animal.color, _animalStatus(animal)].where((s) => s != null && s.isNotEmpty).join(' · ')}\n${_animalCost(animal)}'),
       secondary: animal.isSold
           ? null
           : Row(
@@ -446,7 +459,8 @@ class _LivestockAnimalsScreenState extends State<LivestockAnimalsScreen> {
                   onPressed: _busy ? null : () => _editPrice(animal),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                  icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
+                  tooltip: 'Partiyadan olish',
                   onPressed: _busy
                       ? null
                       : () => _run(() => ApiClient.instance
@@ -577,7 +591,7 @@ class _LivestockAnimalsScreenState extends State<LivestockAnimalsScreen> {
                   if (_animals.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 16),
-                      child: Text("Hali raqam qo'shilmagan"),
+                      child: Text('Hali hayvon tanlanmagan'),
                     ),
                   ...visible.map(_buildAnimalRow),
                   if (_matings.isNotEmpty) ...[

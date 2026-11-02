@@ -978,6 +978,29 @@ CREATE TABLE IF NOT EXISTS livestock_animals (
 
 CREATE INDEX IF NOT EXISTS idx_livestock_animals_sale ON livestock_animals (livestock_sale_id);
 
+-- Hayvon endi kompaniya ma'lumotnomasidagi karta (Ma'lumotlar > Chorvachilik):
+-- partiyasiz ham yashaydi, partiyada tanlanib narx yoziladi. Partiya
+-- o'chirilsa karta qoladi. sex maydoni formada "Turi" (Qo'y/Qo'chqor).
+ALTER TABLE livestock_animals ALTER COLUMN livestock_batch_id DROP NOT NULL;
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS company_id INTEGER REFERENCES companies(id) ON DELETE CASCADE;
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS name TEXT;
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS breed TEXT;
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS color TEXT;
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS arrival_date DATE;
+ALTER TABLE livestock_animals DROP CONSTRAINT IF EXISTS livestock_animals_livestock_batch_id_tag_number_key;
+ALTER TABLE livestock_animals DROP CONSTRAINT IF EXISTS livestock_animals_livestock_batch_id_fkey;
+ALTER TABLE livestock_animals ADD CONSTRAINT livestock_animals_livestock_batch_id_fkey
+  FOREIGN KEY (livestock_batch_id) REFERENCES livestock_batches(id) ON DELETE SET NULL;
+UPDATE livestock_animals la SET
+  company_id = b.company_id,
+  name = COALESCE(la.name, la.tag_number),
+  arrival_date = COALESCE(la.arrival_date, lb.transaction_date)
+FROM livestock_batches lb
+JOIN regions r ON r.id = lb.region_id
+JOIN branches b ON b.id = r.branch_id
+WHERE lb.id = la.livestock_batch_id AND la.company_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_livestock_animals_company_tag ON livestock_animals (company_id, tag_number);
+
 -- Qo'yni qo'chqorga qo'yish yozuvi. Qo'chqor boshqa partiyadan bo'lishi
 -- mumkin. expected_birth_date qo'lda kiritiladi (forma sana + 150 kunni
 -- taklif qiladi); Dashboard ogohlantirishi shu sanaga qaraydi.
