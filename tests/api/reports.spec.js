@@ -32,12 +32,14 @@ test.describe('Reports', () => {
     expect(withParam.status(), await withParam.text()).toBe(200);
   });
 
-  test('product-ledger requires productId', async ({ request }) => {
+  test('product-ledger requires productId and 404s for an unknown one', async ({ request }) => {
     const missing = await request.get('/api/reports/product-ledger');
     expect(missing.status()).toBe(400);
 
-    const withParam = await request.get('/api/reports/product-ledger?productId=999999999');
-    expect(withParam.status(), await withParam.text()).toBe(200);
+    // Same convention as cash-ledger below: an id that doesn't belong to the
+    // caller's company (including a nonexistent id) is a 404, not an empty 200.
+    const unknown = await request.get('/api/reports/product-ledger?productId=999999999');
+    expect(unknown.status(), await unknown.text()).toBe(404);
   });
 
   test('cash-ledger requires cashRegisterId and 404s for an unknown one', async ({ request }) => {
@@ -53,12 +55,14 @@ test.describe('Reports', () => {
     expect(withRealId.status(), await withRealId.text()).toBe(200);
   });
 
-  test('counterparty-balance (singular) requires type and id', async ({ request }) => {
+  test('counterparty-balance (singular) requires type and id, and 404s for an unknown one', async ({ request }) => {
     const missing = await request.get('/api/counterparty-balance');
     expect(missing.status()).toBe(400);
 
-    const withParams = await request.get('/api/counterparty-balance?type=supplier&id=999999999');
-    expect(withParams.status(), await withParams.text()).toBe(200);
+    // Same convention as cash-ledger above: an id that doesn't belong to the
+    // caller's company (including a nonexistent id) is a 404, not an empty 200.
+    const unknown = await request.get('/api/counterparty-balance?type=supplier&id=999999999');
+    expect(unknown.status(), await unknown.text()).toBe(404);
   });
 
   // Known local-only issue (see memory: project_local_dev_db_drift) - the

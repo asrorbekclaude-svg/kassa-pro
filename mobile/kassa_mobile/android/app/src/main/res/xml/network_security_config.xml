@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Jonli server HTTPS'da ishlaydi (https://kassapro.duckdns.org, Caddy orqali -
+  deploy/HTTPS-SETUP.md), shuning uchun oddiy HTTP (cleartext) SUKUT BO'YICHA
+  TAQIQLANGAN. Bu muhim: cleartext ochiq qolsa, ilova sertifikat muammosi yoki
+  hujum tufayli jimgina oddiy HTTP'ga tushib ketishi va login/parolni ochiq
+  yuborishi mumkin.
+
+  Quyidagi manzillar - istisno, faqat ishlab chiqish uchun:
+    localhost / 127.0.0.1 - telefonga "adb reverse tcp:3000 tcp:3000" bilan
+                            taqalgan mahalliy server
+    10.0.2.2              - Android emulyatorning host mashinaga taqaladigan
+                            manzili
+  Bular mahalliy tarmoq, internetga chiqmaydi.
+
+  Eslatma: Android <domain> da wildcard (masalan 192.168.*) ishlamaydi, ya'ni
+  LAN IP orqali http:// bilan ulanib bo'lmaydi. Mahalliy serverga telefondan
+  ulanish uchun "adb reverse" ishlating va manzil sifatida
+  http://localhost:3000 ni kiriting.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

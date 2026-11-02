@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(powershell -Command \"Stop-Process -Id 30348 -Force\")",
+      "Bash(node server.js)",
+      "Bash(netstat -ano)"
+    ]
+  }
+}

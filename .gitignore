@@ -2,3 +2,6 @@ node_modules/
 .env
 /playwright-report/
 /test-results/
+
+# Server loglari - mashina holatiga xos, repozitoriyada saqlanmaydi
+*.log

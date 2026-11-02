@@ -1,0 +1,65 @@
+# Kassa Pro - HTTPS reverse proxy konfiguratsiyasi (Caddy).
+#
+# Caddy sertifikatni Let's Encrypt'dan O'ZI oladi va O'ZI yangilaydi -
+# certbot, cron yoki qo'lda yangilash kerak emas.
+#
+# Serverga joylashtirish:  /etc/caddy/Caddyfile
+#
+# =========================================================================
+# QUYIDAGI 1-VARIANTDAN FOYDALANING. Pastdagi 2-variant faqat DNS umuman
+# bo'lmaganda kerak bo'ladi (izohini o'qing - u ancha nozik).
+# =========================================================================
+
+
+# -------------------------------------------------------------------------
+# 1-VARIANT (TAVSIYA ETILADI): domen yoki bepul DuckDNS subdomeni
+# -------------------------------------------------------------------------
+# kassapro.duckdns.org  o'rniga o'z manzilingizni yozing.
+# Sertifikat 90 kun amal qiladi, Caddy uni 60-kuni avtomatik yangilaydi -
+# ishonchli va e'tibor talab qilmaydi.
+
+kassapro.duckdns.org {
+	# Node server faqat 127.0.0.1:3000 da tinglaydi (.env'da HOST=127.0.0.1)
+	reverse_proxy 127.0.0.1:3000
+
+	# Brauzerga "bu sayt doim HTTPS" deb aytadi (2 yil).
+	# DIQQAT: sertifikat ishlayotganiga ishonch hosil qilgach yoqing -
+	# noto'g'ri sozlanganda brauzer saytga kirishni butunlay bloklaydi.
+	header Strict-Transport-Security "max-age=63072000; includeSubDomains"
+
+	# Kirish loglari - muammoni tekshirish uchun.
+	log {
+		output file /var/log/caddy/kassa-access.log
+		format json
+	}
+
+	# Yuklanadigan hujjat hajmi chegarasi (Node tomonida ham 200 KB chegara bor).
+	request_body {
+		max_size 2MB
+	}
+}
+
+
+# -------------------------------------------------------------------------
+# 2-VARIANT: domensiz, to'g'ridan-to'g'ri IP manzil uchun sertifikat
+# -------------------------------------------------------------------------
+# Let's Encrypt 2026-yil yanvaridan IP manzillarga ham sertifikat beradi,
+# LEKIN muhim shart bor: bunday sertifikat atigi 160 soat (~6.7 kun) amal
+# qiladi va har ~3 kunda yangilanishi shart. Yangilash bir marta ishlamay
+# qolsa - sayt ham, mobil ilova ham butunlay ishlamay qoladi.
+#
+# Shu sababli moliyaviy tizim uchun 1-VARIANT ancha xavfsiz. DuckDNS bepul
+# va 2 daqiqada sozlanadi - shuning uchun bu variantga faqat DNS umuman
+# imkonsiz bo'lgandagina o'ting.
+#
+# Caddy'ning IP sertifikatlarini qo'llab-quvvatlashi hali to'liq emas
+# (caddyserver/caddy#7399), shuning uchun bu variantda Nginx + Certbot
+# ishlatgan ma'qul - HTTPS-SETUP.md faylining "2-variant" bo'limiga qarang.
+#
+# 79.72.92.57 {
+# 	reverse_proxy 127.0.0.1:3000
+# 	tls {
+# 		ca https://acme-v02.api.letsencrypt.org/directory
+# 		profile shortlived
+# 	}
+# }

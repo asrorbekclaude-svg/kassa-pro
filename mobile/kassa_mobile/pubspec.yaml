@@ -1,0 +1,36 @@
+name: kassa_mobile
+description: Kassa Pro mobil ilovasi (Flutter)
+publish_to: "none"
+version: 0.1.0
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  dio: ^5.4.0
+  cookie_jar: ^4.0.8
+  dio_cookie_manager: ^3.1.1
+  path_provider: ^2.1.2
+  shared_preferences: ^2.2.2
+  intl: ^0.20.2
+  # HTTP inspector (debug builds only - see api_client.dart). Alice pulls in
+  # package_info_plus, sensors_plus and share_plus, which still apply the
+  # Kotlin Gradle Plugin, so every build prints a "plugins that apply KGP"
+  # warning. Checked 2026-08-03: upgrading does NOT help - even the newest
+  # versions (package_info_plus 10.2.1, sensors_plus 7.1.0, share_plus 13.3.0)
+  # still `apply(plugin = "org.jetbrains.kotlin.android")`, and alice 1.0.0 is
+  # itself the latest release. The warning is harmless today; it only becomes a
+  # build failure once Flutter drops KGP support, and the fix has to come from
+  # the plugins upstream. If that lands first, drop alice to remove the warning.
+  alice: ^1.0.0
+  alice_dio: ^1.0.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true

@@ -35,7 +35,12 @@ async function loginViaUI(page, credentials = ADMIN_CREDENTIALS) {
 // #data-subtabs) both have a group literally titled "Kassa".
 async function expandDocGroupAndClick(page, summaryText, doctype, rootSelector = '#doc-subtabs') {
   const details = page.locator(`${rootSelector} .doc-type-group`, { has: page.getByText(summaryText, { exact: true }) });
-  await details.locator('summary').click();
+  // <details> is a native toggle - clicking summary again while already open
+  // would COLLAPSE it (e.g. switching between two doctypes in the same
+  // group within one test). Only click when it's still closed.
+  if (!(await details.evaluate((el) => el.open))) {
+    await details.locator('summary').click();
+  }
   await page.locator(`${rootSelector} .doc-type-card[data-doctype="${doctype}"]`).click();
 }
 

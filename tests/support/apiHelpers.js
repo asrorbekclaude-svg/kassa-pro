@@ -1,5 +1,14 @@
-// Demo admin account documented in index.html's login screen.
-const ADMIN_CREDENTIALS = { login: 'admin', password: '1234' };
+// Test admin account. Never hard-coded: set TEST_ADMIN_LOGIN/TEST_ADMIN_PASSWORD
+// in the environment (or .env) before running the suite, so real credentials
+// never live in the repo.
+const ADMIN_CREDENTIALS = {
+  login: process.env.TEST_ADMIN_LOGIN,
+  password: process.env.TEST_ADMIN_PASSWORD,
+};
+
+if (!ADMIN_CREDENTIALS.login || !ADMIN_CREDENTIALS.password) {
+  throw new Error('TEST_ADMIN_LOGIN va TEST_ADMIN_PASSWORD environment o‘zgaruvchilari o‘rnatilishi shart.');
+}
 
 // Logs in as admin using a standalone APIRequestContext (own cookie jar),
 // for use in test.beforeAll/afterAll hooks where the per-test `request`

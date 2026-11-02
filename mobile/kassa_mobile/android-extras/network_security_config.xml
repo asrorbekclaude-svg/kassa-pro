@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android blocks plain HTTP (cleartext) traffic by default from API 28+.
+  The Kassa Pro server runs on plain http://, not https://, so without this
+  file every API call from the app would fail with a connection error even
+  though the server is reachable. See README.md for where this file goes.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

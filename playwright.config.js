@@ -1,4 +1,5 @@
 // @ts-check
+require('dotenv').config();
 const { defineConfig, devices } = require('@playwright/test');
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
@@ -33,5 +34,11 @@ module.exports = defineConfig({
     url: BASE_URL,
     reuseExistingServer: true,
     timeout: 30000,
+    // Ro'yxatdan o'tish jonli serverda soatiga 5 ta bilan cheklangan (spam
+    // himoyasi) - to'plamni bir soatda bir necha marta ishga tushirganda bu
+    // yetmay qoladi, shuning uchun testlar uchun ko'tarib qo'yiladi.
+    // Eslatma: server allaqachon ishlab turgan bo'lsa (reuseExistingServer)
+    // bu qiymat unga yetib bormaydi - o'sha serverni qayta ishga tushiring.
+    env: { ...process.env, REGISTER_RATE_LIMIT: '1000' },
   },
 });

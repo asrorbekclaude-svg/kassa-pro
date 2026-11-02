@@ -54,16 +54,23 @@ test.describe('Org hierarchy + cash transactions', () => {
     await api.dispose();
   });
 
-  test('build org hierarchy: currency -> company -> branch -> region', async () => {
+  test('build org hierarchy: currency -> branch -> region under my own company (company creation is forbidden)', async () => {
     const currencyRes = await api.post('/api/currencies', { data: { name: `${tag}_UZS` } });
     expect(currencyRes.status(), await currencyRes.text()).toBe(201);
     ids.currencyId = registry.track('currencies', (await currencyRes.json()).id);
 
+    // A company-bound admin may no longer create companies: they could never
+    // see or clean up what they created (GET is scoped to their own company),
+    // so every attempt just left orphaned rows behind. Companies are now
+    // created only by a platform operator, or by the sign-up flow. See
+    // registerLookupResource orgScope 'companySelf' in server.js.
     const companyRes = await api.post('/api/companies', { data: { name: `${tag}_Company`, parentId: ids.currencyId } });
-    expect(companyRes.status(), await companyRes.text()).toBe(201);
-    ids.companyId = registry.track('companies', (await companyRes.json()).id);
+    expect(companyRes.status(), await companyRes.text()).toBe(403);
 
-    const branchRes = await api.post('/api/branches', { data: { name: `${tag}_Branch`, parentId: ids.companyId } });
+    // Branch/region for the rest of this suite are built under the admin's
+    // OWN company, so every later create/read/update/delete stays within its
+    // isolation scope.
+    const branchRes = await api.post('/api/branches', { data: { name: `${tag}_Branch`, parentId: adminUser.company_id } });
     expect(branchRes.status(), await branchRes.text()).toBe(201);
     ids.branchId = registry.track('branches', (await branchRes.json()).id);
 

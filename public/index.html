@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f3f7fc" />
+    <title>Kassa Pro</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236366f1'/%3E%3Ctext x='16' y='22' font-size='16' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3EK%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="styles.css?v=20261102" />
+  </head>
+  <body>
+    <div class="login-overlay" id="login-overlay">
+      <div class="login-card">
+        <div class="login-mark" aria-hidden="true">K</div>
+        <p class="eyebrow" id="auth-eyebrow">Kirish</p>
+        <h1>Kassa Pro</h1>
+        <p class="subtitle" id="auth-subtitle">Davom etish uchun login va parolni kiriting.</p>
+        <form id="login-form" class="login-form" novalidate>
+          <label class="sr-only" for="login">Login</label>
+          <input
+            id="login"
+            name="login"
+            type="text"
+            placeholder="Loginni kiriting"
+            autocomplete="username"
+            autocapitalize="off"
+            spellcheck="false"
+            required
+          />
+
+          <label class="sr-only" for="password">Parol</label>
+          <div class="password-field">
+            <input
+              id="password"
+              name="password"
+              type="password"
+              placeholder="Parolni kiriting"
+              autocomplete="current-password"
+              required
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              id="password-toggle"
+              aria-label="Parolni ko‘rsatish"
+              aria-pressed="false"
+            >
+              <span class="eye-icon" aria-hidden="true"></span>
+            </button>
+          </div>
+
+          <button type="submit" class="primary-btn" id="login-submit">
+            <span class="btn-label">Kirish</span>
+          </button>
+          <button type="button" class="link-btn hidden" id="add-account-cancel">Bekor qilish</button>
+        </form>
+
+        <!-- Ro'yxatdan o'tish - yangi mijoz o'z kompaniyasini ochadi va
+             uning birinchi Admini bo'ladi. Server tomonda ochiq ro'yxatdan
+             o'tish o'chirilgan bo'lsa (ALLOW_PUBLIC_REGISTRATION=false) bu
+             forma ham, pastdagi havola ham umuman ko'rinmaydi. -->
+        <form id="register-form" class="login-form hidden" novalidate>
+          <label class="sr-only" for="register-company">Kompaniya nomi</label>
+          <input
+            id="register-company"
+            name="companyName"
+            type="text"
+            placeholder="Kompaniya nomi"
+            autocomplete="organization"
+            required
+          />
+
+          <label class="sr-only" for="register-name">Ismingiz</label>
+          <input
+            id="register-name"
+            name="displayName"
+            type="text"
+            placeholder="Ismingiz"
+            autocomplete="name"
+            required
+          />
+
+          <!-- Kompaniya qaysi valyutada ish yuritadi. Keyinchalik Ma'lumotlar >
+               Kompaniyalarda o'zgartirsa bo'ladi, lekin boshidanoq tanlanmasa
+               kurslar nimaga nisbatan yuritilishi noma'lum bo'lib qolardi. -->
+          <label class="sr-only" for="register-currency">Kompaniya valyutasi</label>
+          <select id="register-currency" name="baseCurrencyId" required>
+            <option value="">Kompaniya valyutasini tanlang</option>
+          </select>
+
+          <label class="sr-only" for="register-login">Login</label>
+          <input
+            id="register-login"
+            name="login"
+            type="text"
+            placeholder="Login o‘ylab toping"
+            autocomplete="username"
+            autocapitalize="off"
+            spellcheck="false"
+            required
+          />
+
+          <label class="sr-only" for="register-password">Parol</label>
+          <div class="password-field">
+            <input
+              id="register-password"
+              name="password"
+              type="password"
+              placeholder="Parol o‘ylab toping"
+              autocomplete="new-password"
+              required
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              id="register-password-toggle"
+              aria-label="Parolni ko‘rsatish"
+              aria-pressed="false"
+            >
+              <span class="eye-icon" aria-hidden="true"></span>
+            </button>
+          </div>
+
+          <p class="login-hint">Parol kamida 4 belgi bo‘lsin.</p>
+
+          <button type="submit" class="primary-btn" id="register-submit">
+            <span class="btn-label">Ro‘yxatdan o‘tish</span>
+          </button>
+        </form>
+
+        <p id="login-error" class="login-error" role="alert" aria-live="polite"></p>
+
+        <p class="login-switch hidden" id="auth-switch">
+          <span id="auth-switch-text">Hisobingiz yo‘qmi?</span>
+          <button type="button" class="link-btn" id="auth-switch-btn">Ro‘yxatdan o‘tish</button>
+        </p>
+      </div>
+    </div>
+
+    <div class="app hidden" id="app">
+      <div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Menyuni yig‘ish" aria-expanded="true" aria-controls="sidebar">
+            <span></span><span></span><span></span>
+          </button>
+          <div class="topbar-brand">
+            <div class="brand-mark" aria-hidden="true">K</div>
+            <span class="topbar-brand-text">Kassa Pro</span>
+          </div>
+        </div>
+
+        <label class="topbar-search" for="topbar-search-input">
+          <span class="search-icon" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </span>
+          <input type="text" id="topbar-search-input" class="search-input" placeholder="Qidiruv" autocomplete="off" />
+        </label>
+
+        <div class="topbar-icons">
+          <div class="topbar-rates" id="topbar-rates"></div>
+
+          <button type="button" class="icon-btn" title="Bildirishnomalar" aria-label="Bildirishnomalar">
+            <span aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-6 6v3.5c0 .6-.2 1.2-.6 1.7L4 16h16l-1.4-1.8c-.4-.5-.6-1.1-.6-1.7V9a6 6 0 0 0-6-6Z"/><path d="M9.5 19a2.5 2.5 0 0 0 5 0"/></svg>
+            </span>
+            <span class="icon-badge">2</span>
+          </button>
+
+          <div class="profile-menu">
+            <button
+              type="button"
+              class="avatar-circle"
+              id="user-avatar-btn"
+              aria-haspopup="true"
+              aria-expanded="false"
+              aria-controls="profile-dropdown"
+              title="Profil"
+            >
+              <span id="user-avatar" aria-hidden="true">A</span>
+            </button>
+
+            <div class="profile-dropdown" id="profile-dropdown" role="menu">
+              <p class="profile-user">Foydalanuvchi: <strong id="current-user-name">Anonim</strong></p>
+              <ul class="profile-details" id="profile-details"></ul>
+              <!-- Shu brauzerda kirilgan boshqa akkauntlar - bosilsa parolsiz almashadi. -->
+              <div class="profile-accounts hidden" id="profile-accounts">
+                <p class="profile-accounts-title">Akkauntlar</p>
+                <ul class="profile-accounts-list" id="profile-accounts-list"></ul>
+              </div>
+              <button type="button" id="add-account-btn" class="secondary-btn" role="menuitem">
+                <span class="btn-icon" aria-hidden="true">+</span>
+                <span>Akkaunt qo‘shish</span>
+              </button>
+              <button type="button" id="logout-btn" class="secondary-btn" role="menuitem">
+                <span class="btn-icon" aria-hidden="true">⏻</span>
+                <span>Chiqish</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="app-body">
+        <aside class="sidebar" id="sidebar">
+          <nav class="nav-menu" aria-label="Asosiy menyu">
+            <button type="button" class="nav-item active" data-view="dashboard" title="Dashboard">
+              <span class="nav-icon"><svg class="icon" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/></svg></span>
+              <span class="nav-label sidebar-label">Dashboard</span>
+            </button>
+            <button type="button" class="nav-item" data-view="documents" title="Hujjatlar">
+              <span class="nav-icon"><svg class="icon" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/><path d="M8.5 13h7M8.5 16.5h7M8.5 9.5h3"/></svg></span>
+              <span class="nav-label sidebar-label">Hujjatlar</span>
+            </button>
+            <button type="button" class="nav-item" data-view="data" title="Ma'lumotlar">
+              <span class="nav-icon"><svg class="icon" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6"/><path d="M5 11.5v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6"/></svg></span>
+              <span class="nav-label sidebar-label">Ma'lumotlar</span>
+            </button>
+            <button type="button" class="nav-item" data-view="reports" title="Hisobotlar">
+              <span class="nav-icon"><svg class="icon" viewBox="0 0 24 24"><path d="M4 20V10M12 20V4M20 20v-7"/></svg></span>
+              <span class="nav-label sidebar-label">Hisobotlar</span>
+            </button>
+            <button type="button" class="nav-item" data-view="settings" title="Sozlamalar">
+              <span class="nav-icon"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.5-2.4 1a7.7 7.7 0 0 0-2.6-1.5L14 2h-4l-.4 2.5a7.7 7.7 0 0 0-2.6 1.5l-2.4-1-2 3.5 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.5 2.4-1a7.7 7.7 0 0 0 2.6 1.5L10 22h4l.4-2.5a7.7 7.7 0 0 0 2.6-1.5l2.4 1 2-3.5-2-1.5Z"/></svg></span>
+              <span class="nav-label sidebar-label">Sozlamalar</span>
+            </button>
+          </nav>
+        </aside>
+
+        <main class="main-panel">
+          <section class="view-panel active" id="view-dashboard">
+            <div class="content-card" aria-labelledby="dashboard-attention-title">
+              <div class="panel-header">
+                <h2 id="dashboard-attention-title">Diqqat talab qiladi</h2>
+              </div>
+              <ul class="attention-list hidden" id="dashboard-attention-list"></ul>
+              <p class="empty-state hidden" id="dashboard-attention-empty">Hammasi joyida — diqqat talab qiladigan narsa yo'q.</p>
+            </div>
+
+            <div class="content-card" aria-labelledby="dashboard-title">
+              <div class="panel-header">
+                <h2 id="dashboard-title">Kassalar qoldig'i</h2>
+              </div>
+              <div class="cash-breakdown" id="dashboard-cash-breakdown">
+                <ul class="compact-balance-list" id="cash-region-list"></ul>
+                <p class="empty-state hidden" id="cash-region-empty">Hudud bo'yicha ma'lumot yo‘q.</p>
+              </div>
+              <p class="empty-state hidden" id="balance-empty">Hozircha ma'lumot yo‘q.</p>
+            </div>
+
+          </section>
+
+          <section class="view-panel" id="view-documents">
+            <div class="content-card documents-layout">
+              <aside class="doc-type-sidebar">
+                <h3 class="doc-type-sidebar-title">Hujjatlar</h3>
+                <nav id="doc-subtabs" role="tablist">
+                  <details class="doc-type-group">
+                    <summary>To'lov hujjatlari</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card active" data-doctype="payment-supplier">Ta‘minotchiga to'lov</button>
+                      <button type="button" class="doc-type-card" data-doctype="payment-customer">Mijoz to'lovi</button>
+                      <button type="button" class="doc-type-card" data-doctype="payment-individual">Jismoniy shaxs to'lovi</button>
+                      <button type="button" class="doc-type-card" data-doctype="payment-investor">Investor to'lovi</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group">
+                    <summary>Kassa</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card" data-doctype="expense">Xarajat</button>
+                      <button type="button" class="doc-type-card" data-doctype="capital-contribution">Kapital kirim</button>
+                      <button type="button" class="doc-type-card" data-doctype="cash-conversion">Konvertatsiya</button>
+                      <button type="button" class="doc-type-card" data-doctype="region-transfer">Ichki o'tkazma</button>
+                      <button type="button" class="doc-type-card" data-doctype="profit-distribution">Foyda taqsimoti</button>
+                      <button type="button" class="doc-type-card" data-doctype="investor-offset">Investor o'zaro hisobi</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group">
+                    <summary>Asosiy vositalar</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card" data-doctype="fixed-asset-purchase">Asosiy vosita sotib olish</button>
+                      <button type="button" class="doc-type-card" data-doctype="fixed-asset-depreciation">Amortizatsiya</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group">
+                    <summary>Ombor</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card" data-doctype="goods-receipt">Mahsulot kirimi</button>
+                      <button type="button" class="doc-type-card" data-doctype="sale">Savdo</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group">
+                    <summary>Chorvachilik</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card" data-doctype="livestock-batch">Partiya</button>
+                      <button type="button" class="doc-type-card" data-doctype="livestock-expense">Partiya xarajati</button>
+                      <button type="button" class="doc-type-card" data-doctype="livestock-product-expense">Partiyaga mahsulot xarajati</button>
+                      <button type="button" class="doc-type-card" data-doctype="livestock-sale">Partiya sotuvi</button>
+                      <button type="button" class="doc-type-card" data-doctype="livestock-grazing">Kunlik boquv</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group">
+                    <summary>Yuk tashish</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card" data-doctype="cargo-trip">Reys</button>
+                      <button type="button" class="doc-type-card" data-doctype="cargo-trip-expense">Reys rasxodi</button>
+                    </div>
+                  </details>
+                </nav>
+              </aside>
+
+              <div class="documents-main">
+                <div class="documents-main-header">
+                  <h3 id="doc-panel-title" class="section-subtitle">Ta‘minotchiga to'lov</h3>
+                  <div class="documents-main-actions">
+                    <button type="button" class="icon-btn" id="doc-filter-toggle-btn" title="Filtr" aria-label="Filtr" aria-expanded="false">
+                      <span aria-hidden="true">
+                        <svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+                      </span>
+                    </button>
+                    <button type="button" class="icon-btn refresh-btn" id="doc-refresh-btn" title="Yangilash" aria-label="Yangilash">
+                      <span aria-hidden="true">
+                        <svg class="icon" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+                      </span>
+                    </button>
+                    <button type="button" class="secondary-btn" id="doc-add-btn">+ Qo'shish</button>
+                  </div>
+                </div>
+
+                <div class="balance-filters doc-filters hidden" id="doc-filters">
+                  <div class="form-field hidden" id="doc-filter-company-field">
+                    <label for="doc-filter-company">Kompaniya</label>
+                    <select id="doc-filter-company"><option value="">Barchasi</option></select>
+                  </div>
+                  <div class="form-field">
+                    <label for="doc-filter-branch">Filial</label>
+                    <select id="doc-filter-branch"><option value="">Barchasi</option></select>
+                  </div>
+                  <div class="form-field">
+                    <label for="doc-filter-region">Hudud</label>
+                    <select id="doc-filter-region"><option value="">Barchasi</option></select>
+                  </div>
+                  <div class="form-field">
+                    <label for="doc-filter-warehouse">Ombor</label>
+                    <select id="doc-filter-warehouse"><option value="">Barchasi</option></select>
+                  </div>
+                  <div class="form-field hidden" id="doc-filter-counterparty-field">
+                    <label for="doc-filter-counterparty">Kontragent</label>
+                    <select id="doc-filter-counterparty"><option value="">Barchasi</option></select>
+                  </div>
+                  <button type="button" class="secondary-btn doc-filters-reset" id="doc-filter-reset-btn">Tozalash</button>
+                </div>
+
+                <ul class="data-list" id="doc-list"></ul>
+                <p class="empty-state hidden" id="doc-empty">Hozircha ma'lumot yo‘q.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="view-panel" id="view-data">
+            <div class="content-card documents-layout">
+              <aside class="doc-type-sidebar">
+                <h3 class="doc-type-sidebar-title">Ma'lumotlar</h3>
+                <nav id="data-subtabs" role="tablist">
+                  <details class="doc-type-group" data-category="org">
+                    <summary>Tashkiliy tuzilma</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card subtab active" data-resource="companies" data-category="org">Kompaniya</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="branches" data-category="org">Filial</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="regions" data-category="org">Hudud</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="warehouses" data-category="org">Ombor</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="directions" data-category="org">Yo'nalish</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group" data-category="currency">
+                    <summary>Valyuta</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card subtab" data-resource="currencies" data-category="currency">Valyuta</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="currency-rates" data-category="currency">Kurs</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group" data-category="cash">
+                    <summary>Kassa</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card subtab" data-resource="cash-register-types" data-category="cash">Kassa turi</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="cash-registers" data-category="cash">Kassa</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group" data-category="expense">
+                    <summary>Xarajat</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card subtab" data-resource="expense-types" data-category="expense">Xarajat turi</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="expense-names" data-category="expense">Xarajat nomi</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group" data-category="counterparties">
+                    <summary>Kontragentlar</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card subtab" data-resource="suppliers" data-category="counterparties">Ta‘minotchi</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="customers" data-category="counterparties">Mijoz</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="individuals" data-category="counterparties">Jismoniy shaxs</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group" data-category="investors">
+                    <summary>Investorlar</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card subtab" data-resource="investors" data-category="investors">Investor</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group" data-category="fixed-assets">
+                    <summary>Asosiy vositalar</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card subtab" data-resource="fixed-asset-types" data-category="fixed-assets">Vosita turi</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="fixed-assets" data-category="fixed-assets">Asosiy vosita</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group" data-category="products">
+                    <summary>Mahsulotlar</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card subtab" data-resource="product-types" data-category="products">Mahsulot turi</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="brands" data-category="products">Brend</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="units" data-category="products">O'lchov birligi</button>
+                      <button type="button" class="doc-type-card subtab" data-resource="products" data-category="products">Mahsulotlar</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group" data-category="users" id="data-users-group">
+                    <summary>Foydalanuvchilar</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card subtab" data-resource="users" data-category="users">Foydalanuvchilar</button>
+                    </div>
+                  </details>
+                  <details class="doc-type-group" data-category="tg-accounts">
+                    <summary>Tg Account</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card subtab" data-resource="tg-accounts" data-category="tg-accounts">Tg Account</button>
+                    </div>
+                  </details>
+                </nav>
+              </aside>
+
+              <div class="documents-main">
+                <div class="documents-main-header">
+                  <h3 id="data-panel-title" class="section-subtitle">Kompaniya</h3>
+                  <div class="documents-main-actions">
+                    <label class="passive-toggle hidden" id="data-show-passive-label">
+                      <input type="checkbox" id="data-show-passive-toggle" />
+                      <span>Passivlarni ko'rsatish</span>
+                    </label>
+                    <button type="button" class="icon-btn refresh-btn" id="data-refresh-btn" title="Yangilash" aria-label="Yangilash">
+                      <span aria-hidden="true">
+                        <svg class="icon" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+                      </span>
+                    </button>
+                    <button type="button" class="secondary-btn" id="data-add-btn">+ Qo'shish</button>
+                  </div>
+                </div>
+
+                <ul class="data-list" id="data-list"></ul>
+                <p class="empty-state hidden" id="data-empty">Hozircha ma'lumot yo‘q.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="view-panel" id="view-reports">
+            <div class="content-card documents-layout">
+              <aside class="doc-type-sidebar">
+                <h3 class="doc-type-sidebar-title">Hisobotlar</h3>
+                <nav id="reports-subtabs" role="tablist">
+                  <button type="button" class="doc-type-card active" data-report="balance">Balans</button>
+                  <button type="button" class="doc-type-card" data-report="cashflow">Kassa oqimi</button>
+                  <button type="button" class="doc-type-card" data-report="livestock">Partiya hisoboti</button>
+                  <button type="button" class="doc-type-card" data-report="product-ledger">Mahsulot sverkasi</button>
+                  <button type="button" class="doc-type-card" data-report="cash-ledger">Kassa sverkasi</button>
+                  <button type="button" class="doc-type-card" data-report="other">Boshqa hisobotlar</button>
+                </nav>
+              </aside>
+
+              <div class="documents-main">
+                <div class="documents-main-header">
+                  <h3 class="section-subtitle">Hisobot</h3>
+                  <div class="documents-main-actions">
+                    <button type="button" class="icon-btn refresh-btn" id="reports-refresh-btn" title="Yangilash" aria-label="Yangilash">
+                      <span aria-hidden="true">
+                        <svg class="icon" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div id="reports-balance-panel">
+                  <div class="balance-filters">
+                    <div class="form-field">
+                      <label for="financial-balance-company-filter">Kompaniya <span class="required-mark">*</span></label>
+                      <select id="financial-balance-company-filter">
+                        <option value="">Tanlang...</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="financial-balance-branch-filter">Filial</label>
+                      <select id="financial-balance-branch-filter" disabled>
+                        <option value="">Avval kompaniyani tanlang</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="financial-balance-region-filter">Hudud</label>
+                      <select id="financial-balance-region-filter" disabled>
+                        <option value="">Avval filialni tanlang</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="financial-balance-date-filter">Sanaga nisbatan</label>
+                      <input type="date" id="financial-balance-date-filter" />
+                    </div>
+                  </div>
+
+                  <p class="balance-select-company-hint hidden" id="financial-balance-select-company-hint">
+                    <span aria-hidden="true">ℹ️</span> Balansni ko'rish uchun avval Kompaniyani tanlang.
+                  </p>
+
+                  <div id="financial-balance-content">
+                    <div class="usd-total-row" id="financial-balance-usd-row">
+                      <div class="usd-total-card aktiv">
+                        <span class="usd-total-label">Aktiv</span>
+                        <strong class="usd-total-amount" id="financial-balance-aktiv-usd">0</strong>
+                      </div>
+                      <div class="usd-total-card passiv">
+                        <span class="usd-total-label">Passiv</span>
+                        <strong class="usd-total-amount" id="financial-balance-passiv-usd">0</strong>
+                      </div>
+                    </div>
+                    <p class="financial-balance-diff hidden" id="financial-balance-diff"></p>
+                    <div class="financial-balance-columns" id="financial-balance-columns">
+                      <div class="financial-balance-col">
+                        <h3 class="financial-balance-col-title aktiv">Aktiv</h3>
+                        <ul class="compact-balance-list" id="financial-balance-aktiv"></ul>
+                      </div>
+                      <div class="financial-balance-col">
+                        <h3 class="financial-balance-col-title passiv">Passiv</h3>
+                        <ul class="compact-balance-list" id="financial-balance-passiv"></ul>
+                      </div>
+                    </div>
+                    <p class="empty-state hidden" id="financial-balance-empty">Hozircha ma'lumot yo‘q.</p>
+                  </div>
+                </div>
+
+                <div id="reports-cashflow-panel" class="hidden">
+                  <div class="balance-filters">
+                    <div class="form-field">
+                      <label for="cashflow-company-filter">Kompaniya <span class="required-mark">*</span></label>
+                      <select id="cashflow-company-filter">
+                        <option value="">Tanlang...</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="cashflow-branch-filter">Filial</label>
+                      <select id="cashflow-branch-filter" disabled>
+                        <option value="">Avval kompaniyani tanlang</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="cashflow-region-filter">Hudud</label>
+                      <select id="cashflow-region-filter" disabled>
+                        <option value="">Avval filialni tanlang</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="cashflow-from-filter">Sanadan</label>
+                      <input type="date" id="cashflow-from-filter" />
+                    </div>
+                    <div class="form-field">
+                      <label for="cashflow-to-filter">Sanagacha</label>
+                      <input type="date" id="cashflow-to-filter" />
+                    </div>
+                    <div class="form-field">
+                      <label for="cashflow-granularity-filter">Davr</label>
+                      <select id="cashflow-granularity-filter">
+                        <option value="month">Oylik</option>
+                        <option value="day">Kunlik</option>
+                      </select>
+                    </div>
+                    <div class="form-field hidden" id="cashflow-currency-field">
+                      <label for="cashflow-currency-filter">Valyuta</label>
+                      <select id="cashflow-currency-filter"></select>
+                    </div>
+                  </div>
+
+                  <p class="balance-select-company-hint hidden" id="cashflow-select-company-hint">
+                    <span aria-hidden="true">ℹ️</span> Kassa oqimini ko'rish uchun avval Kompaniyani tanlang.
+                  </p>
+
+                  <div id="cashflow-content" class="hidden">
+                    <div class="content-card">
+                      <div class="panel-header">
+                        <h2>Kirim / Chiqim dinamikasi</h2>
+                      </div>
+                      <div class="cashflow-chart" id="cashflow-chart"></div>
+                    </div>
+                    <div class="content-card">
+                      <div class="panel-header">
+                        <h2>Davrlar kesimida</h2>
+                      </div>
+                      <ul class="data-list" id="cashflow-table-list"></ul>
+                    </div>
+                  </div>
+                  <p class="empty-state hidden" id="cashflow-empty">Hozircha ma'lumot yo‘q.</p>
+                </div>
+
+                <div id="reports-other-panel" class="hidden">
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Hudud bo'yicha kassa oqimi</h2>
+                    </div>
+                    <ul class="data-list" id="region-cashflow-list"></ul>
+                    <p class="empty-state hidden" id="region-cashflow-empty">Hozircha ma'lumot yo‘q.</p>
+                  </div>
+
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Hudud bo'yicha haqdorlik/qarzdorlik</h2>
+                    </div>
+                    <ul class="data-list" id="region-balances-list"></ul>
+                    <p class="empty-state hidden" id="region-balances-empty">Hozircha ma'lumot yo‘q.</p>
+                  </div>
+
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Kontragentlar bo'yicha haqdorlik/qarzdorlik</h2>
+                    </div>
+                    <ul class="data-list" id="counterparty-balances-list"></ul>
+                    <p class="empty-state hidden" id="counterparty-balances-empty">Hozircha ma'lumot yo‘q.</p>
+                  </div>
+
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Kompaniya bo'yicha kontragent haqdorlik/qarzdorligi</h2>
+                    </div>
+                    <div id="company-debts-list"></div>
+                    <p class="empty-state hidden" id="company-debts-empty">Hozircha ma'lumot yo‘q.</p>
+                  </div>
+
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Filial bo'yicha kontragent haqdorlik/qarzdorligi</h2>
+                    </div>
+                    <div id="branch-debts-list"></div>
+                    <p class="empty-state hidden" id="branch-debts-empty">Hozircha ma'lumot yo‘q.</p>
+                  </div>
+
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Hudud bo'yicha kontragent haqdorlik/qarzdorligi</h2>
+                    </div>
+                    <div id="region-debts-list"></div>
+                    <p class="empty-state hidden" id="region-debts-empty">Hozircha ma'lumot yo‘q.</p>
+                  </div>
+
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Hudud bo'yicha kassa sverkasi</h2>
+                    </div>
+                    <div id="region-kassa-reconciliation"></div>
+                    <p class="empty-state hidden" id="region-kassa-reconciliation-empty">Hozircha ma'lumot yo‘q.</p>
+                  </div>
+
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Mahsulot qoldig'i</h2>
+                    </div>
+                    <ul class="data-list" id="product-stock-list"></ul>
+                    <p class="empty-state hidden" id="product-stock-empty">Hozircha ma'lumot yo‘q.</p>
+                  </div>
+
+                </div>
+
+                <div id="reports-livestock-panel" class="hidden">
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Partiyalar bo'yicha tannarx va xarajatlar</h2>
+                    </div>
+                    <ul class="data-list" id="livestock-batches-report-list"></ul>
+                    <p class="empty-state hidden" id="livestock-batches-report-empty">Hozircha ma'lumot yo‘q.</p>
+                  </div>
+                </div>
+
+                <div id="reports-product-ledger-panel" class="hidden">
+                  <div class="balance-filters">
+                    <div class="form-field">
+                      <label for="product-ledger-product-filter">Mahsulot <span class="required-mark">*</span></label>
+                      <select id="product-ledger-product-filter">
+                        <option value="">Tanlang...</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="product-ledger-warehouse-filter">Ombor</label>
+                      <select id="product-ledger-warehouse-filter">
+                        <option value="">Barchasi</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="product-ledger-from-filter">Sanadan</label>
+                      <input type="date" id="product-ledger-from-filter" />
+                    </div>
+                    <div class="form-field">
+                      <label for="product-ledger-to-filter">Sanagacha</label>
+                      <input type="date" id="product-ledger-to-filter" />
+                    </div>
+                  </div>
+
+                  <p class="balance-select-company-hint hidden" id="product-ledger-select-product-hint">
+                    <span aria-hidden="true">ℹ️</span> Sverkani ko'rish uchun avval Mahsulotni tanlang.
+                  </p>
+
+                  <div id="product-ledger-content" class="hidden">
+                    <div class="content-card">
+                      <div class="panel-header">
+                        <h2 id="product-ledger-title">Mahsulot sverkasi</h2>
+                      </div>
+                      <div class="table-scroll">
+                        <table class="report-table">
+                          <thead>
+                            <tr>
+                              <th>Sana</th>
+                              <th>Operatsiyalar</th>
+                              <th>Kontragent</th>
+                              <th>Kirim</th>
+                              <th>Chiqim</th>
+                            </tr>
+                          </thead>
+                          <tbody id="product-ledger-table-body"></tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="empty-state hidden" id="product-ledger-empty">Hozircha ma'lumot yo‘q.</p>
+                </div>
+
+                <div id="reports-cash-ledger-panel" class="hidden">
+                  <div class="balance-filters">
+                    <div class="form-field">
+                      <label for="cash-ledger-cash-register-filter">Kassa <span class="required-mark">*</span></label>
+                      <select id="cash-ledger-cash-register-filter">
+                        <option value="">Tanlang...</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="cash-ledger-region-filter">Hudud</label>
+                      <select id="cash-ledger-region-filter">
+                        <option value="">Barchasi</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="cash-ledger-from-filter">Sanadan</label>
+                      <input type="date" id="cash-ledger-from-filter" />
+                    </div>
+                    <div class="form-field">
+                      <label for="cash-ledger-to-filter">Sanagacha</label>
+                      <input type="date" id="cash-ledger-to-filter" />
+                    </div>
+                  </div>
+
+                  <p class="balance-select-company-hint hidden" id="cash-ledger-select-cash-register-hint">
+                    <span aria-hidden="true">ℹ️</span> Sverkani ko'rish uchun avval Kassani tanlang.
+                  </p>
+
+                  <div id="cash-ledger-content" class="hidden">
+                    <div class="content-card">
+                      <div class="panel-header">
+                        <h2 id="cash-ledger-title">Kassa sverkasi</h2>
+                      </div>
+                      <div class="table-scroll">
+                        <table class="report-table">
+                          <thead>
+                            <tr>
+                              <th>Sana</th>
+                              <th>Operatsiyalar</th>
+                              <th>Kontragent</th>
+                              <th>Kirim</th>
+                              <th>Chiqim</th>
+                            </tr>
+                          </thead>
+                          <tbody id="cash-ledger-table-body"></tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="empty-state hidden" id="cash-ledger-empty">Hozircha ma'lumot yo‘q.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="view-panel" id="view-settings">
+            <div class="content-card documents-layout">
+              <aside class="doc-type-sidebar">
+                <h3 class="doc-type-sidebar-title">Sozlamalar</h3>
+                <nav id="settings-doc-subtabs" role="tablist">
+                  <details class="doc-type-group" open>
+                    <summary>Boshlang'ich holat</summary>
+                    <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card active" data-doctype="opening-balance">Kassa qoldig'i</button>
+                      <button type="button" class="doc-type-card" data-doctype="opening-debt">Kontragent qarzi</button>
+                      <button type="button" class="doc-type-card" data-doctype="investor-opening-balance">Investor boshlang'ich qoldig'i</button>
+                      <button type="button" class="doc-type-card" data-doctype="fixed-asset-opening-balance">Asosiy vosita boshlang'ich qoldig'i</button>
+                    </div>
+                  </details>
+                </nav>
+              </aside>
+
+              <div class="documents-main">
+                <div class="documents-main-header">
+                  <h3 id="settings-doc-panel-title" class="section-subtitle">Kassa qoldig'i</h3>
+                  <div class="documents-main-actions">
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      id="settings-doc-filter-toggle-btn"
+                      title="Filtr"
+                      aria-label="Filtr"
+                      aria-expanded="false"
+                    >
+                      <span aria-hidden="true">
+                        <svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+                      </span>
+                    </button>
+                    <button type="button" class="icon-btn refresh-btn" id="settings-doc-refresh-btn" title="Yangilash" aria-label="Yangilash">
+                      <span aria-hidden="true">
+                        <svg class="icon" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+                      </span>
+                    </button>
+                    <button type="button" class="secondary-btn" id="settings-doc-add-btn">+ Qo'shish</button>
+                  </div>
+                </div>
+
+                <div class="balance-filters doc-filters hidden" id="settings-doc-filters">
+                  <div class="form-field hidden" id="settings-doc-filter-company-field">
+                    <label for="settings-doc-filter-company">Kompaniya</label>
+                    <select id="settings-doc-filter-company"><option value="">Barchasi</option></select>
+                  </div>
+                  <div class="form-field">
+                    <label for="settings-doc-filter-branch">Filial</label>
+                    <select id="settings-doc-filter-branch"><option value="">Barchasi</option></select>
+                  </div>
+                  <div class="form-field">
+                    <label for="settings-doc-filter-region">Hudud</label>
+                    <select id="settings-doc-filter-region"><option value="">Barchasi</option></select>
+                  </div>
+                  <div class="form-field hidden" id="settings-doc-filter-counterparty-field">
+                    <label for="settings-doc-filter-counterparty">Kontragent</label>
+                    <select id="settings-doc-filter-counterparty"><option value="">Barchasi</option></select>
+                  </div>
+                  <button type="button" class="secondary-btn doc-filters-reset" id="settings-doc-filter-reset-btn">Tozalash</button>
+                </div>
+
+                <ul class="data-list" id="settings-doc-list"></ul>
+                <p class="empty-state hidden" id="settings-doc-empty">Hozircha ma'lumot yo‘q.</p>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <div class="modal-overlay hidden" id="data-modal-overlay">
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="data-modal-title">
+        <div class="modal-header">
+          <h3 id="data-modal-title">Qo'shish</h3>
+          <button type="button" class="modal-close-btn" id="data-modal-close" aria-label="Yopish">✕</button>
+        </div>
+
+        <form class="data-form" id="data-form">
+          <div class="form-grid" id="data-form-fields"></div>
+          <p class="form-error" id="data-form-error"></p>
+          <div class="form-actions">
+            <button type="submit" class="primary-btn" id="data-form-submit">Saqlash</button>
+            <button type="button" class="secondary-btn" id="data-form-cancel">Bekor qilish</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="modal-overlay hidden" id="inline-create-modal-overlay">
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="inline-create-modal-title">
+        <div class="modal-header">
+          <h3 id="inline-create-modal-title">Qo'shish</h3>
+          <button type="button" class="modal-close-btn" id="inline-create-modal-close" aria-label="Yopish">✕</button>
+        </div>
+
+        <form class="data-form" id="inline-create-form">
+          <div class="form-grid" id="inline-create-form-fields"></div>
+          <p class="form-error" id="inline-create-form-error"></p>
+          <div class="form-actions">
+            <button type="submit" class="primary-btn" id="inline-create-form-submit">Saqlash</button>
+            <button type="button" class="secondary-btn" id="inline-create-form-cancel">Bekor qilish</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="modal-overlay hidden" id="confirm-modal-overlay">
+      <div class="modal-dialog confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+        <div class="modal-header">
+          <h3 id="confirm-modal-title">Tasdiqlash</h3>
+          <button type="button" class="modal-close-btn" id="confirm-modal-close" aria-label="Yopish">✕</button>
+        </div>
+        <p class="confirm-modal-message" id="confirm-modal-message"></p>
+        <div class="form-actions">
+          <button type="button" class="danger-btn" id="confirm-modal-ok">O'chirish</button>
+          <button type="button" class="secondary-btn" id="confirm-modal-cancel">Bekor qilish</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-overlay hidden" id="balance-statement-modal-overlay">
+      <div class="modal-dialog balance-statement-dialog" role="dialog" aria-modal="true" aria-labelledby="balance-statement-modal-title">
+        <div class="modal-header no-print">
+          <h3 id="balance-statement-modal-title">Balans spravkasi</h3>
+          <button type="button" class="modal-close-btn" id="balance-statement-modal-close" aria-label="Yopish">✕</button>
+        </div>
+
+        <div class="balance-statement-print" id="balance-statement-print">
+          <div class="balance-statement-band">
+            <span class="balance-statement-mark" aria-hidden="true">K</span>
+            <div class="balance-statement-band-text">
+              <span class="balance-statement-company" id="balance-statement-company"></span>
+              <span class="balance-statement-band-sub">Hisob-kitob holati</span>
+            </div>
+            <span class="balance-statement-date" id="balance-statement-date"></span>
+          </div>
+
+          <div class="balance-statement-body">
+            <div class="balance-statement-party">
+              <span class="balance-statement-party-label">Kontragent</span>
+              <span class="balance-statement-name" id="balance-statement-name"></span>
+              <span class="balance-statement-type" id="balance-statement-type"></span>
+            </div>
+
+            <ul class="balance-statement-rows" id="balance-statement-rows"></ul>
+
+            <div class="balance-statement-signatures">
+              <div class="balance-statement-sign">
+                <span class="balance-statement-sign-line"></span>
+                <span class="balance-statement-sign-label">Tashkilot vakili</span>
+              </div>
+              <div class="balance-statement-sign">
+                <span class="balance-statement-sign-line"></span>
+                <span class="balance-statement-sign-label">Kontragent vakili</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-actions no-print">
+          <button type="button" class="primary-btn" id="balance-statement-print-btn">Chop etish</button>
+          <button type="button" class="secondary-btn" id="balance-statement-close-btn">Yopish</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="app.js?v=20261102"></script>
+  </body>
+</html>

@@ -19,10 +19,13 @@
     "@discordapp/twemoji": "^16.0.1",
     "@resvg/resvg-js": "^2.6.2",
     "bcryptjs": "^3.0.3",
+    "connect-pg-simple": "^10.0.0",
     "dejavu-fonts-ttf": "^2.37.3",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.6.1",
     "express-session": "^1.19.0",
+    "helmet": "^8.3.0",
     "node-telegram-bot-api": "^1.2.0",
     "pg": "^8.22.0",
     "satori": "^0.28.2"
