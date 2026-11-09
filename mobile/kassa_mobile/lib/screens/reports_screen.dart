@@ -38,9 +38,15 @@ class _ReportSection {
 
 final _reportSections = [
   _ReportSection('Moliya', [
-    _ReportEntry('Balans', 'Aktiv, passiv va foyda', Icons.account_balance_rounded,
+    _ReportEntry(
+        'Balans',
+        'Aktiv, passiv va foyda',
+        Icons.account_balance_rounded,
         (account) => _FinancialBalanceTab(account: account)),
-    _ReportEntry('Kassa oqimi', "Kunlar bo'yicha kirim va chiqim", Icons.show_chart_rounded,
+    _ReportEntry(
+        'Kassa oqimi',
+        "Kunlar bo'yicha kirim va chiqim",
+        Icons.show_chart_rounded,
         (account) => _CashFlowTimelineTab(account: account)),
     _ReportEntry('Kontragent haqdorlik/qarzdorlik', "Kim kimga qancha qarz",
         Icons.people_alt_rounded, (_) => const _CounterpartyBalancesTab()),
@@ -54,8 +60,8 @@ final _reportSections = [
         Icons.fact_check_rounded, (_) => const _RegionReconciliationTab()),
   ]),
   _ReportSection('Mahsulot va kassa', [
-    _ReportEntry("Mahsulot qoldig'i", 'Ombordagi qoldiq', Icons.inventory_2_rounded,
-        (_) => const _ProductStockTab()),
+    _ReportEntry("Mahsulot qoldig'i", 'Ombordagi qoldiq',
+        Icons.inventory_2_rounded, (_) => const _ProductStockTab()),
     _ReportEntry('Mahsulot sverkasi', 'Mahsulot kirim-chiqim tarixi',
         Icons.receipt_long_rounded, (_) => const _ProductLedgerTab()),
     _ReportEntry('Kassa sverkasi', 'Kassa kirim-chiqim tarixi',
@@ -137,6 +143,18 @@ class _FinancialBalanceTabState extends State<_FinancialBalanceTab>
   int? _companyId;
   int? _branchId;
   int? _regionId;
+
+  /// Filters fold into one summary row so the report itself is on screen
+  /// right away; tap to change Kompaniya/Filial/Hudud.
+  bool _filtersOpen = false;
+
+  String _nameOf(List<NamedItem> items, int? id) {
+    if (id == null) return '';
+    for (final item in items) {
+      if (item.id == id) return item.name;
+    }
+    return '';
+  }
 
   Future<
       ({
@@ -224,9 +242,11 @@ class _FinancialBalanceTabState extends State<_FinancialBalanceTab>
     return RefreshIndicator(
       onRefresh: _reload,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics()),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
-          _buildFilters(),
+          _buildFilterPanel(),
           const SizedBox(height: 16),
           if (_companyId == null)
             const Padding(
@@ -255,6 +275,61 @@ class _FinancialBalanceTabState extends State<_FinancialBalanceTab>
                     ratesByCurrencyId: data.ratesByCurrencyId);
               },
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterPanel() {
+    final colorScheme = Theme.of(context).colorScheme;
+    final summary = [
+      _nameOf(_companies, _companyId),
+      _nameOf(_branches, _branchId),
+      _nameOf(_regions, _regionId),
+    ].where((part) => part.isNotEmpty).join(' · ');
+    return GlassContainer(
+      radius: 20,
+      shadow: false,
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () => setState(() => _filtersOpen = !_filtersOpen),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(Icons.tune_rounded, color: colorScheme.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      summary.isEmpty ? 'Kompaniyani tanlang' : summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: _filtersOpen ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 220),
+                    child: Icon(Icons.expand_more_rounded,
+                        color: colorScheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: _filtersOpen || _companyId == null
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    child: _buildFilters(),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
         ],
       ),
     );
@@ -420,7 +495,8 @@ class _FinancialBalanceCard extends StatelessWidget {
         .where((r) => r.opening != 0)
         .map((r) => _BalanceEntry(
             currencyId: r.currencyId,
-            label: "Ochilish qoldig'i${r.currencyName.isNotEmpty ? ' (${r.currencyName})' : ''}",
+            label:
+                "Ochilish qoldig'i${r.currencyName.isNotEmpty ? ' (${r.currencyName})' : ''}",
             amount: r.opening))
         .toList();
     final profitEntries = [
@@ -535,79 +611,46 @@ class _FinancialBalanceCard extends StatelessWidget {
     final balanceDiff = aktivTotal - passivTotal;
     final isBalanced = balanceDiff.abs() < 0.01;
 
+    final aktivRows = [
+      for (final row in aktivRowsData)
+        _BalanceRowData.compute(row.$1, row.$2, ratesByCurrencyId),
+    ];
+    final passivRows = [
+      for (final row in passivRowsData)
+        _BalanceRowData.compute(row.$1, row.$2, ratesByCurrencyId),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: _FinancialBalanceColumn(
-                title: 'Aktiv',
-                color: AppColors.income,
-                rowsData: aktivRowsData,
-                ratesByCurrencyId: ratesByCurrencyId),
+        FadeSlideIn(
+          child: _BalanceHero(
+            aktivTotal: hasRate ? aktivTotal : null,
+            passivTotal: hasRate ? passivTotal : null,
+            isBalanced: isBalanced,
+            balanceDiff: balanceDiff,
           ),
         ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: _FinancialBalanceColumn(
-                title: 'Passiv',
-                color: AppColors.expense,
-                rowsData: passivRowsData,
-                ratesByCurrencyId: ratesByCurrencyId),
+        const SizedBox(height: 18),
+        FadeSlideIn(
+          child: _BalanceSide(
+            title: 'Aktiv',
+            subtitle: 'Kompaniya egalik qiladigan mablag\'lar',
+            icon: Icons.trending_up_rounded,
+            gradient: AppColors.incomeGradient,
+            total: hasRate ? aktivTotal : null,
+            rows: aktivRows,
           ),
         ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Aktiv jami',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.income)),
-                    Text(hasRate ? _formatUsd(aktivTotal) : "Kurs yo'q",
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.income)),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Passiv jami',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.expense)),
-                    Text(hasRate ? _formatUsd(passivTotal) : "Kurs yo'q",
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.expense)),
-                  ],
-                ),
-                if (hasRate) ...[
-                  const Divider(height: 20),
-                  Text(
-                    isBalanced
-                        ? "Balans to'g'ri: Aktiv = Passiv"
-                        : 'Balans farqi (hisobga olinmagan summa): '
-                            '${_formatUsd(balanceDiff)}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: isBalanced ? AppColors.income : AppColors.expense,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ],
-            ),
+        const SizedBox(height: 16),
+        FadeSlideIn(
+          child: _BalanceSide(
+            title: 'Passiv',
+            subtitle: 'Manbalar va majburiyatlar',
+            icon: Icons.account_balance_rounded,
+            gradient: const [Color(0xFFC2410C), Color(0xFFFB923C)],
+            total: hasRate ? passivTotal : null,
+            rows: passivRows,
           ),
         ),
       ],
@@ -615,158 +658,620 @@ class _FinancialBalanceCard extends StatelessWidget {
   }
 }
 
-class _FinancialBalanceColumn extends StatelessWidget {
-  final String title;
-  final Color color;
-  final List<(String, List<_BalanceEntry>)> rowsData;
-  final Map<int, double?> ratesByCurrencyId;
+/// Category icon + color for each Aktiv/Passiv line - the same line always
+/// gets the same color in the composition bar, its dot and its share bar.
+const _balanceRowStyles = <String, (IconData, Color)>{
+  'Asosiy vositalar': (
+    Icons.precision_manufacturing_rounded,
+    Color(0xFF6366F1)
+  ),
+  'Ombor qoldiqlari': (Icons.inventory_2_rounded, Color(0xFFF59E0B)),
+  'Kassa': (Icons.account_balance_wallet_rounded, Color(0xFF10B981)),
+  'Ta‘minotchilardan haqqimiz': (
+    Icons.local_shipping_rounded,
+    Color(0xFF0EA5E9)
+  ),
+  'Mijozlardan haqqimiz': (Icons.storefront_rounded, Color(0xFFEC4899)),
+  'Jismoniy shaxslardan haqqimiz': (Icons.person_rounded, Color(0xFF8B5CF6)),
+  'Investorlardan haqqimiz': (Icons.diversity_3_rounded, Color(0xFF14B8A6)),
+  'Ustav': (Icons.gavel_rounded, Color(0xFF64748B)),
+  'Ta‘minotchilardan qarzimiz': (
+    Icons.local_shipping_rounded,
+    Color(0xFF0EA5E9)
+  ),
+  'Mijozlardan qarzimiz': (Icons.storefront_rounded, Color(0xFFEC4899)),
+  'Jismoniy shaxslardan qarzimiz': (Icons.person_rounded, Color(0xFF8B5CF6)),
+  'Investorlarga qarzimiz': (Icons.diversity_3_rounded, Color(0xFF14B8A6)),
+  'Investorlar kapitali': (Icons.savings_rounded, Color(0xFFF97316)),
+};
 
-  const _FinancialBalanceColumn(
-      {required this.title,
-      required this.color,
-      required this.rowsData,
-      required this.ratesByCurrencyId});
+/// One Aktiv/Passiv line with its company-currency total precomputed
+/// ([total] is null when some entry's currency has no rate yet).
+class _BalanceRowData {
+  final String label;
+  final List<_BalanceEntry> entries;
+  final double? total;
+  final IconData icon;
+  final Color color;
+  final Map<int, double?> rates;
+
+  const _BalanceRowData(
+      this.label, this.entries, this.total, this.icon, this.color, this.rates);
+
+  factory _BalanceRowData.compute(
+      String label, List<_BalanceEntry> entries, Map<int, double?> rates) {
+    double? total = 0;
+    for (final entry in entries) {
+      final converted = _toUsd(rates, entry.amount, entry.currencyId);
+      if (converted == null) {
+        total = null;
+        break;
+      }
+      total = total! + converted;
+    }
+    final style = _balanceRowStyles[label] ??
+        (Icons.circle_rounded, const Color(0xFF64748B));
+    return _BalanceRowData(label, entries, total, style.$1, style.$2, rates);
+  }
+
+  bool get isZero => entries.isEmpty || (total != null && total!.abs() < 0.005);
+
+  /// Collapsed amount: company-currency total, or the raw single amount when
+  /// a rate is missing (mirrors the web app's collapsibleBalanceRowHtml).
+  String get amountText => total != null
+      ? _formatUsd(total)
+      : entries.isEmpty
+          ? '0'
+          : _amountFormat.format(entries.first.amount);
+}
+
+/// Top summary: Aktiv and Passiv totals counting up side by side over the
+/// brand gradient, plus a status pill - green "Aktiv = Passiv" when the books
+/// balance, red with the unaccounted difference when they don't.
+class _BalanceHero extends StatelessWidget {
+  final double? aktivTotal;
+  final double? passivTotal;
+  final bool isBalanced;
+  final double balanceDiff;
+
+  const _BalanceHero({
+    required this.aktivTotal,
+    required this.passivTotal,
+    required this.isBalanced,
+    required this.balanceDiff,
+  });
+
+  Widget _figure(String label, double? value, IconData icon) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 15, color: Colors.white.withValues(alpha: 0.8)),
+              const SizedBox(width: 6),
+              Text(label,
+                  style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: value == null
+                ? const Text("Kurs yo'q",
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800))
+                : AnimatedAmount(
+                    value: value,
+                    duration: const Duration(milliseconds: 1300),
+                    format: _formatUsd,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title,
-            style: TextStyle(fontWeight: FontWeight.bold, color: color)),
-        const SizedBox(height: 6),
-        for (final row in rowsData)
-          _CollapsibleBalanceRow(
-            label: row.$1,
-            entries: row.$2,
-            ratesByCurrencyId: ratesByCurrencyId,
+    final hasRate = aktivTotal != null;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.heroGradient.first.withValues(alpha: 0.42),
+            blurRadius: 28,
+            offset: const Offset(0, 12),
           ),
-      ],
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF0B4F4A), Color(0xFF0F766E), Color(0xFF10B981)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                right: -50,
+                top: -60,
+                child: Container(
+                  width: 180,
+                  height: 180,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.07),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    IntrinsicHeight(
+                      child: Row(
+                        children: [
+                          _figure(
+                              'AKTIV', aktivTotal, Icons.trending_up_rounded),
+                          VerticalDivider(
+                              width: 28,
+                              thickness: 1,
+                              color: Colors.white.withValues(alpha: 0.25)),
+                          _figure('PASSIV', passivTotal,
+                              Icons.account_balance_rounded),
+                        ],
+                      ),
+                    ),
+                    if (hasRate) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: isBalanced
+                              ? Colors.white.withValues(alpha: 0.16)
+                              : const Color(0xFFDC2626).withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.28)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                                isBalanced
+                                    ? Icons.verified_rounded
+                                    : Icons.warning_amber_rounded,
+                                size: 17,
+                                color: Colors.white),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                isBalanced
+                                    ? "Balans to'g'ri: Aktiv = Passiv"
+                                    : 'Farq: ${_formatUsd(balanceDiff)} '
+                                        '(hisobga olinmagan)',
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
 
-/// A single Aktiv/Passiv row - mirrors the web app's collapsibleBalanceRowHtml:
-/// shows a collapsed USD total (or the raw amount when there's only one entry
-/// and no rate), and expands on tap to list every underlying entry with its
-/// own amount and USD conversion. Entry-less rows render a static "0".
-class _CollapsibleBalanceRow extends StatefulWidget {
-  final String label;
-  final List<_BalanceEntry> entries;
-  final Map<int, double?> ratesByCurrencyId;
+/// One side of the balance (Aktiv or Passiv): header with total and a
+/// colored composition bar, then each non-zero line with its share; lines
+/// that are zero are folded into one "N ta modda 0 ga teng" row at the end.
+class _BalanceSide extends StatefulWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final List<Color> gradient;
+  final double? total;
+  final List<_BalanceRowData> rows;
 
-  const _CollapsibleBalanceRow(
-      {required this.label,
-      required this.entries,
-      required this.ratesByCurrencyId});
+  const _BalanceSide({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.gradient,
+    required this.total,
+    required this.rows,
+  });
 
   @override
-  State<_CollapsibleBalanceRow> createState() => _CollapsibleBalanceRowState();
+  State<_BalanceSide> createState() => _BalanceSideState();
 }
 
-class _CollapsibleBalanceRowState extends State<_CollapsibleBalanceRow> {
+class _BalanceSideState extends State<_BalanceSide> {
+  bool _showZero = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    // Darker end of the gradient reads on light glass, the lighter end on
+    // dark glass - the dark green title was hard to read in dark mode.
+    final accent = Theme.of(context).brightness == Brightness.dark
+        ? widget.gradient.last
+        : widget.gradient.first;
+    final nonZero = widget.rows.where((r) => !r.isZero).toList();
+    final zero = widget.rows.where((r) => r.isZero).toList();
+    // Shares use absolute values so a negative line (e.g. Ustav with a loss)
+    // still shows how big it is relative to the rest.
+    final absSum =
+        nonZero.fold<double>(0, (sum, r) => sum + (r.total?.abs() ?? 0));
+
+    return GlassContainer(
+      radius: 24,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              GradientIconBadge(
+                  icon: widget.icon, gradient: widget.gradient, size: 44),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.title,
+                        style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: accent)),
+                    Text(widget.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 12, color: colorScheme.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: widget.total == null
+                    ? const Text("Kurs yo'q",
+                        style: TextStyle(fontWeight: FontWeight.w800))
+                    : AnimatedAmount(
+                        value: widget.total,
+                        format: _formatUsd,
+                        style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: accent),
+                      ),
+              ),
+            ],
+          ),
+          if (absSum > 0) ...[
+            const SizedBox(height: 14),
+            _CompositionBar(rows: nonZero, absSum: absSum),
+          ],
+          const SizedBox(height: 6),
+          for (final row in nonZero)
+            _BalanceLine(
+                row: row,
+                share: absSum > 0 && row.total != null
+                    ? row.total!.abs() / absSum
+                    : null),
+          if (zero.isNotEmpty) ...[
+            Divider(height: 14, color: colorScheme.outlineVariant),
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _showZero = !_showZero),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.remove_circle_outline_rounded,
+                        size: 18, color: colorScheme.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text('${zero.length} ta modda 0 ga teng',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: colorScheme.onSurfaceVariant)),
+                    ),
+                    AnimatedRotation(
+                      turns: _showZero ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 220),
+                      child: Icon(Icons.expand_more_rounded,
+                          color: colorScheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: _showZero
+                  ? Column(
+                      children: [
+                        for (final row in zero)
+                          Opacity(
+                            opacity: 0.6,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 7),
+                              child: Row(
+                                children: [
+                                  Icon(row.icon, size: 18, color: row.color),
+                                  const SizedBox(width: 10),
+                                  Expanded(child: Text(row.label)),
+                                  const Text('0',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w700)),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Horizontal stacked bar: each non-zero line's share in its own color,
+/// growing in from the left on first show.
+class _CompositionBar extends StatelessWidget {
+  final List<_BalanceRowData> rows;
+  final double absSum;
+  const _CompositionBar({required this.rows, required this.absSum});
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, _) => ClipRRect(
+        borderRadius: BorderRadius.circular(999),
+        child: SizedBox(
+          height: 10,
+          child: Row(
+            children: [
+              for (final row in rows)
+                if (row.total != null && row.total!.abs() > 0)
+                  Expanded(
+                    flex: (row.total!.abs() / absSum * 1000 * t)
+                        .round()
+                        .clamp(1, 1000),
+                    child: Container(
+                      margin: const EdgeInsets.only(right: 2),
+                      color: row.color,
+                    ),
+                  ),
+              Expanded(
+                flex: ((1 - t) * 1000).round().clamp(0, 1000),
+                child: const SizedBox(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One non-zero Aktiv/Passiv line: color icon, label, amount, share bar;
+/// tap to expand the underlying entries (each in its own currency plus the
+/// company-currency conversion).
+class _BalanceLine extends StatefulWidget {
+  final _BalanceRowData row;
+  final double? share;
+  const _BalanceLine({required this.row, required this.share});
+
+  @override
+  State<_BalanceLine> createState() => _BalanceLineState();
+}
+
+class _BalanceLineState extends State<_BalanceLine> {
   bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
-    final entries = widget.entries;
-    if (entries.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-                child:
-                    Text(widget.label, style: const TextStyle(fontSize: 12.5))),
-            const Text('0',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-          ],
-        ),
-      );
-    }
-
-    double usdTotal = 0;
-    bool hasRate = true;
-    for (final entry in entries) {
-      final usd =
-          _toUsd(widget.ratesByCurrencyId, entry.amount, entry.currencyId);
-      if (usd == null) {
-        hasRate = false;
-      } else {
-        usdTotal += usd;
-      }
-    }
-    final amountText = hasRate
-        ? _formatUsd(usdTotal)
-        : _amountFormat.format(entries.first.amount);
-
+    final row = widget.row;
+    final colorScheme = Theme.of(context).colorScheme;
+    final negative = (row.total ?? 0) < 0;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkWell(
+          borderRadius: BorderRadius.circular(14),
           onTap: () => setState(() => _expanded = !_expanded),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+            padding: const EdgeInsets.symmetric(vertical: 10),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: row.color.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(row.icon, size: 19, color: row.color),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                          _expanded
-                              ? Icons.expand_less_rounded
-                              : Icons.expand_more_rounded,
-                          size: 16),
-                      const SizedBox(width: 2),
-                      Expanded(
-                          child: Text(widget.label,
-                              style: const TextStyle(fontSize: 12.5))),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(row.label,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14.5)),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(row.amountText,
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14.5,
+                                  color: negative
+                                      ? AppColors.expense
+                                      : colorScheme.onSurface)),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween(begin: 0, end: widget.share ?? 0),
+                                duration: const Duration(milliseconds: 900),
+                                curve: Curves.easeOutCubic,
+                                builder: (context, value, _) =>
+                                    LinearProgressIndicator(
+                                  value: value,
+                                  minHeight: 5,
+                                  color: row.color,
+                                  backgroundColor:
+                                      row.color.withValues(alpha: 0.12),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 40,
+                            child: Text(
+                              widget.share == null
+                                  ? ''
+                                  : '${(widget.share! * 100).round()}%',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: colorScheme.onSurfaceVariant),
+                            ),
+                          ),
+                          AnimatedRotation(
+                            turns: _expanded ? 0.5 : 0,
+                            duration: const Duration(milliseconds: 220),
+                            child: Icon(Icons.expand_more_rounded,
+                                size: 20, color: colorScheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
-                Text(amountText,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 13)),
               ],
             ),
           ),
         ),
-        if (_expanded)
-          Padding(
-            padding: const EdgeInsets.only(left: 20, bottom: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: entries.map((entry) {
-                final usd = _toUsd(
-                    widget.ratesByCurrencyId, entry.amount, entry.currencyId);
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        AnimatedSize(
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: !_expanded
+              ? const SizedBox(width: double.infinity)
+              : Container(
+                  margin: const EdgeInsets.only(left: 50, bottom: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: row.color.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(14),
+                    border:
+                        Border(left: BorderSide(color: row.color, width: 3)),
+                  ),
+                  child: Column(
                     children: [
-                      Expanded(
-                        child: Text(entry.label,
-                            style: TextStyle(
-                                fontSize: 11.5,
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant)),
-                      ),
-                      Text(
-                        usd != null
-                            ? '${_amountFormat.format(entry.amount)} (${_formatUsd(usd)})'
-                            : _amountFormat.format(entry.amount),
-                        style: const TextStyle(fontSize: 11.5),
-                      ),
+                      for (final entry in row.entries)
+                        _BalanceEntryLine(
+                          entry: entry,
+                          converted:
+                              _toUsd(row.rates, entry.amount, entry.currencyId),
+                        ),
                     ],
                   ),
-                );
-              }).toList(),
-            ),
-          ),
+                ),
+        ),
       ],
+    );
+  }
+}
+
+class _BalanceEntryLine extends StatelessWidget {
+  final _BalanceEntry entry;
+  final double? converted;
+  const _BalanceEntryLine({required this.entry, required this.converted});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(entry.label,
+                style: TextStyle(
+                    fontSize: 13, color: colorScheme.onSurfaceVariant)),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(_amountFormat.format(entry.amount),
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w700)),
+              if (converted != null)
+                Text(_formatUsd(converted!),
+                    style: TextStyle(
+                        fontSize: 11.5, color: colorScheme.onSurfaceVariant)),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1866,8 +2371,9 @@ class _AnimalsTabState extends State<_AnimalsTab>
           final profit = rows.fold<double>(0, (s, r) => s + _num(r['profit']));
           final stockCost =
               alive.fold<double>(0, (s, r) => s + _num(r['total_cost']));
-          final currencies =
-              rows.map((r) => _currencyCode('${r['currency_name'] ?? ''}')).toSet();
+          final currencies = rows
+              .map((r) => _currencyCode('${r['currency_name'] ?? ''}'))
+              .toSet();
           final currencySuffix =
               currencies.length == 1 ? ', ${currencies.first}' : '';
           return ListView(
@@ -1939,7 +2445,10 @@ class _AnimalsTabState extends State<_AnimalsTab>
     final (statusText, statusColor) = dead
         ? ('Nobud ${_isoToDisplay(r['died_at'] as String?)}', AppColors.expense)
         : sold
-            ? ('Sotilgan ${_isoToDisplay(r['sold_on'] as String?)}', colorScheme.onSurfaceVariant)
+            ? (
+                'Sotilgan ${_isoToDisplay(r['sold_on'] as String?)}',
+                colorScheme.onSurfaceVariant
+              )
             : pregnant
                 ? ("Bo'g'oz", const Color(0xFFE29A1B))
                 : ('Partiyada', AppColors.income);
@@ -1981,13 +2490,16 @@ class _AnimalsTabState extends State<_AnimalsTab>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Text.rich(TextSpan(children: [
-                      TextSpan(
-                          text: '${r['tag_number']}',
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
-                      if ('${r['name'] ?? ''}'.isNotEmpty)
-                        TextSpan(text: '  ${r['name']}'),
-                    ]), style: const TextStyle(fontSize: 15.5)),
+                    child: Text.rich(
+                        TextSpan(children: [
+                          TextSpan(
+                              text: '${r['tag_number']}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold)),
+                          if ('${r['name'] ?? ''}'.isNotEmpty)
+                            TextSpan(text: '  ${r['name']}'),
+                        ]),
+                        style: const TextStyle(fontSize: 15.5)),
                   ),
                   const SizedBox(width: 8),
                   Container(
@@ -2095,7 +2607,8 @@ class _BreedingTabState extends State<_BreedingTab>
           if (snapshot.hasError) return _ErrorState(snapshot.error!);
           final rows = snapshot.data ?? [];
           if (rows.isEmpty) return const _EmptyState();
-          final alive = rows.where((r) => r.diedAt == null && !r.isSold).toList();
+          final alive =
+              rows.where((r) => r.diedAt == null && !r.isSold).toList();
           final summary = [
             "${alive.length} ta qo'y",
             "Bo'g'oz: ${alive.where((r) => r.expectedBirthDate != null).length}",
@@ -2131,19 +2644,22 @@ class _BreedingTabState extends State<_BreedingTab>
                         Text.rich(TextSpan(children: [
                           TextSpan(
                               text: r.tagNumber,
-                              style: const TextStyle(fontWeight: FontWeight.bold)),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold)),
                           if (r.name.isNotEmpty) TextSpan(text: ' · ${r.name}'),
                           if (r.isLamb) const TextSpan(text: " · qo'zi"),
                         ])),
                         Text('${r.batchName} · $status',
                             style: TextStyle(
-                                fontSize: 13, color: colorScheme.onSurfaceVariant)),
+                                fontSize: 13,
+                                color: colorScheme.onSurfaceVariant)),
                         const SizedBox(height: 6),
                         Text([
                           'Qochirilgan: ${r.matingCount}',
                           "Tug'di: ${r.birthCount}${r.failedCount > 0 ? ' (${r.failedCount} bekor)' : ''}",
                           "Qo'zi: ${r.lambCount}",
-                          if (r.lastMatingDate != null) 'Oxirgi: ${_date(r.lastMatingDate)}',
+                          if (r.lastMatingDate != null)
+                            'Oxirgi: ${_date(r.lastMatingDate)}',
                           if (r.lastRamTag != null) "Qo'chqor: ${r.lastRamTag}",
                         ].join(' · ')),
                       ],
