@@ -3,13 +3,15 @@ import 'package:flutter/material.dart';
 import '../api_client.dart';
 import '../config.dart';
 import '../models/models.dart';
-import '../theme.dart';
 import '../widgets/auth_widgets.dart';
 import 'home_shell.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  /// Multi account: mavjud sessiyaga yana bitta akkaunt qo'shish rejimi -
+  /// orqaga qaytish mumkin, ro'yxatdan o'tish havolasi yashiriladi.
+  final bool addAccount;
+  const LoginScreen({super.key, this.addAccount = false});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -30,7 +32,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    _prefillLastLogin();
+    if (!widget.addAccount) _prefillLastLogin();
     _loadRegistrationEnabled();
   }
 
@@ -161,11 +163,15 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      final account = await ApiClient.instance.login(login, password);
+      final account = await ApiClient.instance
+          .login(login, password, addAccount: widget.addAccount);
       await LastLoginConfig.update(login);
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => HomeShell(account: account)),
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+            builder: (_) =>
+                HomeShell(key: ValueKey(account.id), account: account)),
+        (route) => false,
       );
     } on ApiException catch (error) {
       setState(() => _errorText = error.message);
@@ -177,30 +183,47 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
-        child: Column(
+        child: Stack(
           children: [
-            AuthHeroHeader(
-              subtitle: 'Kassa va hisobotlarni boshqarish',
-              onServerTap: _editServerUrl,
+            Column(
+              children: [
+                AuthHeroHeader(
+                  subtitle: 'Kassa va hisobotlarni boshqarish',
+                  onServerTap: _editServerUrl,
+                ),
+                Expanded(
+                  child: _LoginFormCard(
+                    formKey: _formKey,
+                    loginController: _loginController,
+                    passwordController: _passwordController,
+                    obscurePassword: _obscurePassword,
+                    onToggleObscure: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
+                    submitting: _submitting,
+                    errorText: _errorText,
+                    onSubmit: _submit,
+                    registrationEnabled:
+                        _registrationEnabled && !widget.addAccount,
+                    addAccount: widget.addAccount,
+                    onRegisterTap: _openRegister,
+                  ),
+                ),
+              ],
             ),
-            Expanded(
-              child: _LoginFormCard(
-                formKey: _formKey,
-                loginController: _loginController,
-                passwordController: _passwordController,
-                obscurePassword: _obscurePassword,
-                onToggleObscure: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
-                submitting: _submitting,
-                errorText: _errorText,
-                onSubmit: _submit,
-                registrationEnabled: _registrationEnabled,
-                onRegisterTap: _openRegister,
+            // "Akkaunt qo'shish" rejimi: joriy akkauntga qaytish tugmasi.
+            if (widget.addAccount)
+              Positioned(
+                top: 4,
+                left: 4,
+                child: IconButton(
+                  tooltip: 'Bekor qilish',
+                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -221,6 +244,7 @@ class _LoginFormCard extends StatelessWidget {
   final String? errorText;
   final VoidCallback onSubmit;
   final bool registrationEnabled;
+  final bool addAccount;
   final VoidCallback onRegisterTap;
 
   const _LoginFormCard({
@@ -233,6 +257,7 @@ class _LoginFormCard extends StatelessWidget {
     required this.errorText,
     required this.onSubmit,
     required this.registrationEnabled,
+    this.addAccount = false,
     required this.onRegisterTap,
   });
 
@@ -262,7 +287,7 @@ class _LoginFormCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Xush kelibsiz!',
+                addAccount ? "Akkaunt qo'shish" : 'Xush kelibsiz!',
                 style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
@@ -270,7 +295,9 @@ class _LoginFormCard extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Davom etish uchun login va parolni kiriting.',
+                addAccount
+                    ? "Boshqa akkaunt login va parolini kiriting - keyin ular orasida parolsiz almashasiz."
+                    : 'Davom etish uchun login va parolni kiriting.',
                 style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
@@ -343,4 +370,3 @@ class _LoginFormCard extends StatelessWidget {
     );
   }
 }
-

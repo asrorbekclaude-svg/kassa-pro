@@ -143,10 +143,16 @@ class ApiClient {
     return account;
   }
 
-  Future<UserAccount> login(String login, String password) {
+  /// [addAccount] - multi account: avval kirilgan akkauntlar sessiyada
+  /// saqlanib qoladi va keyin parolsiz almashish mumkin (web bilan bir xil).
+  Future<UserAccount> login(String login, String password,
+      {bool addAccount = false}) {
     return _run(() async {
-      final response = await _dio
-          .post('/api/login', data: {'login': login, 'password': password});
+      final response = await _dio.post('/api/login', data: {
+        'login': login,
+        'password': password,
+        if (addAccount) 'addAccount': true,
+      });
       _redirectingToLogin = false;
       return _rememberSessionProfile(UserAccount.fromJson(
           response.data['profile'] as Map<String, dynamic>));
@@ -212,11 +218,43 @@ class ApiClient {
     }
   }
 
-  Future<void> logout() {
+  /// Faqat joriy akkauntdan chiqadi. Shu sessiyada boshqa akkaunt ham kirilgan
+  /// bo'lsa server keyingisiga o'tadi va uning profili qaytariladi; aks holda
+  /// (yoki [all] bo'lsa) null - login ekraniga qaytish kerak.
+  Future<UserAccount?> logout({bool all = false}) {
     return _run(() async {
-      await _dio.post('/api/logout');
+      final response =
+          await _dio.post('/api/logout', data: {if (all) 'all': true});
       appBaseCurrencyName = null;
       appBaseCurrencyId = null;
+      final data = response.data;
+      if (data is Map && data['switched'] == true && data['profile'] != null) {
+        return _rememberSessionProfile(
+            UserAccount.fromJson(data['profile'] as Map<String, dynamic>));
+      }
+      return null;
+    });
+  }
+
+  // ---------- Multi account ----------
+
+  /// Shu qurilmada (sessiyada) kirilgan akkauntlar - joriysi `current: true`.
+  Future<List<SessionAccount>> getAccounts() {
+    return _run(() async {
+      final response = await _dio.get('/api/accounts');
+      return (response.data as List)
+          .map((row) => SessionAccount.fromJson(row as Map<String, dynamic>))
+          .toList();
+    });
+  }
+
+  /// Parolsiz almashish - faqat avval shu sessiyada kirilgan akkauntga.
+  Future<UserAccount> switchAccount(int userId) {
+    return _run(() async {
+      final response =
+          await _dio.post('/api/accounts/switch', data: {'userId': userId});
+      return _rememberSessionProfile(UserAccount.fromJson(
+          response.data['profile'] as Map<String, dynamic>));
     });
   }
 
@@ -502,6 +540,34 @@ class ApiClient {
     });
   }
 
+  Future<List<LivestockReceipt>> getLivestockReceipts() {
+    return _run(() async {
+      final response = await _dio.get('/api/livestock-receipts');
+      return (response.data as List)
+          .cast<Map<String, dynamic>>()
+          .map((row) => LivestockReceipt.fromJson(row))
+          .toList();
+    });
+  }
+
+  Future<void> createLivestockReceipt(Map<String, dynamic> payload) {
+    return _run(() async {
+      await _dio.post('/api/livestock-receipts', data: payload);
+    });
+  }
+
+  Future<void> updateLivestockReceipt(int id, Map<String, dynamic> payload) {
+    return _run(() async {
+      await _dio.put('/api/livestock-receipts/$id', data: payload);
+    });
+  }
+
+  Future<void> deleteLivestockReceipt(int id) {
+    return _run(() async {
+      await _dio.delete('/api/livestock-receipts/$id');
+    });
+  }
+
   Future<List<LivestockExpense>> getLivestockExpenses() {
     return _run(() async {
       final response = await _dio.get('/api/livestock-expenses');
@@ -675,29 +741,11 @@ class ApiClient {
     });
   }
 
-  Future<void> assignLivestockAnimal(
-      int batchId, int animalId, double purchaseCost) {
+  /// Yangi karta uchun keyingi Maxsus raqam (A0012 -> A0013).
+  Future<String> getNextLivestockAnimalTag() {
     return _run(() async {
-      await _dio.post('/api/livestock-batches/$batchId/animals', data: {
-        'animalId': animalId,
-        'purchaseCost': purchaseCost,
-      });
-    });
-  }
-
-  Future<void> setLivestockAnimalPrice(int batchId, int animalId, double price) {
-    return _run(() async {
-      await _dio.put('/api/livestock-batches/$batchId/animals/prices', data: {
-        'prices': [
-          {'id': animalId, 'price': price}
-        ]
-      });
-    });
-  }
-
-  Future<void> deleteLivestockAnimal(int batchId, int animalId) {
-    return _run(() async {
-      await _dio.delete('/api/livestock-batches/$batchId/animals/$animalId');
+      final response = await _dio.get('/api/livestock-animals-next-tag');
+      return (response.data as Map)['tagNumber'] as String? ?? '';
     });
   }
 
@@ -729,6 +777,26 @@ class ApiClient {
     });
   }
 
+  /// Hujjatlar > Qochirish / Tug'ish: barcha partiyalar bo'yicha
+  /// (status: 'pregnant' | 'born').
+  Future<List<LivestockMating>> getAllLivestockMatings({String? status}) {
+    return _run(() async {
+      final response = await _dio.get('/api/livestock-matings',
+          queryParameters: {if (status != null) 'status': status});
+      return (response.data as List)
+          .cast<Map<String, dynamic>>()
+          .map((row) => LivestockMating.fromJson(row))
+          .toList();
+    });
+  }
+
+  /// Faqat tug'ishni bekor qiladi: qo'zilar o'chadi, qo'y yana bo'g'oz.
+  Future<void> undoLivestockBirth(int matingId) {
+    return _run(() async {
+      await _dio.delete('/api/livestock-matings/$matingId/birth');
+    });
+  }
+
   Future<void> createLivestockMatings(
       int batchId, Map<String, dynamic> payload) {
     return _run(() async {
@@ -739,6 +807,47 @@ class ApiClient {
   Future<void> recordLivestockBirth(int matingId, Map<String, dynamic> payload) {
     return _run(() async {
       await _dio.put('/api/livestock-matings/$matingId/birth', data: payload);
+    });
+  }
+
+  /// Tanlangan hayvonlar nobud bo'ldi: zaxiradan chiqadi, tannarxi zarar.
+  Future<void> markLivestockDeath(int batchId, Map<String, dynamic> payload) {
+    return _run(() async {
+      await _dio.put('/api/livestock-batches/$batchId/animals/death',
+          data: payload);
+    });
+  }
+
+  Future<void> undoLivestockDeath(int batchId, int animalId) {
+    return _run(() async {
+      await _dio.delete('/api/livestock-batches/$batchId/animals/$animalId/death');
+    });
+  }
+
+  /// Hisobotlar > Partiya: tannarx tarkibi va sotuv (xom JSON qatorlar).
+  Future<List<Map<String, dynamic>>> getLivestockBatchesReport() {
+    return _run(() async {
+      final response = await _dio.get('/api/reports/livestock-batches');
+      return (response.data as List).cast<Map<String, dynamic>>();
+    });
+  }
+
+  /// Hisobotlar > Hayvonlar: har bir hayvonning tannarxi, foydasi va
+  /// ko'payishi (xom JSON qatorlar).
+  Future<List<Map<String, dynamic>>> getLivestockAnimalsReport() {
+    return _run(() async {
+      final response = await _dio.get('/api/reports/livestock-animals');
+      return (response.data as List).cast<Map<String, dynamic>>();
+    });
+  }
+
+  Future<List<LivestockBreedingRow>> getLivestockBreedingReport() {
+    return _run(() async {
+      final response = await _dio.get('/api/reports/livestock-breeding');
+      return (response.data as List)
+          .cast<Map<String, dynamic>>()
+          .map((row) => LivestockBreedingRow.fromJson(row))
+          .toList();
     });
   }
 

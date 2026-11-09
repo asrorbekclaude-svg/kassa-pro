@@ -9,7 +9,7 @@ Future<T?> showAppFormSheet<T>(BuildContext context, WidgetBuilder builder) {
     isScrollControlled: true,
     backgroundColor: Theme.of(context).colorScheme.surface,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
     builder: (context) => Column(
       mainAxisSize: MainAxisSize.min,

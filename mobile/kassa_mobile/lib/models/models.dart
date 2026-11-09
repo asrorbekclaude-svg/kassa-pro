@@ -379,6 +379,47 @@ class CashRegisterRef {
   }
 }
 
+/// Multi account: shu sessiyada kirilgan akkauntlardan biri (`GET /api/accounts`).
+class SessionAccount {
+  final int id;
+  final String login;
+  final String displayName;
+  final String? companyName;
+  final String? branchName;
+  final String? regionName;
+  final bool current;
+
+  SessionAccount({
+    required this.id,
+    required this.login,
+    required this.displayName,
+    this.companyName,
+    this.branchName,
+    this.regionName,
+    required this.current,
+  });
+
+  factory SessionAccount.fromJson(Map<String, dynamic> json) => SessionAccount(
+        id: json['id'] as int,
+        login: json['login'] as String? ?? '',
+        displayName: json['display_name'] as String? ?? '',
+        companyName: json['company_name'] as String?,
+        branchName: json['branch_name'] as String?,
+        regionName: json['region_name'] as String?,
+        current: json['current'] == true,
+      );
+
+  /// "Filial · Hudud" (bo'lmasa kompaniya, bo'lmasa login).
+  String get scopeLabel {
+    final parts = [branchName, regionName]
+        .whereType<String>()
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isNotEmpty) return parts.join(' · ');
+    return companyName ?? '@$login';
+  }
+}
+
 /// A login account (Ma'lumotlar > Foydalanuvchilar). Organizational fields
 /// (company/branch/region/warehouse) are each a single optional value, and
 /// [cashRegisters] lists which registers this user may transact on - an empty
@@ -1916,12 +1957,14 @@ class LivestockBatch {
   final String regionName;
   final int warehouseId;
   final String warehouseName;
-  final int supplierId;
+  /// Partiya endi guruh: yuk beruvchi kirim hujjatida. Bu yerda faqat
+  /// kirimlardagi yuk beruvchilar nomi (ko'rsatish uchun).
   final String supplierName;
   final String animalName;
   final String batchType;
   final int headCount;
   final int remainingHeadCount;
+  final int receiptCount;
   final int currencyId;
   final String currencyName;
   final double purchasePrice;
@@ -1946,12 +1989,12 @@ class LivestockBatch {
     required this.regionName,
     required this.warehouseId,
     required this.warehouseName,
-    required this.supplierId,
     required this.supplierName,
     required this.animalName,
     required this.batchType,
     required this.headCount,
     required this.remainingHeadCount,
+    this.receiptCount = 0,
     required this.currencyId,
     required this.currencyName,
     required this.purchasePrice,
@@ -1973,12 +2016,12 @@ class LivestockBatch {
       regionName: json['region_name'] as String? ?? '',
       warehouseId: json['warehouse_id'] as int,
       warehouseName: json['warehouse_name'] as String? ?? '',
-      supplierId: json['supplier_id'] as int,
       supplierName: json['supplier_name'] as String? ?? '',
       animalName: json['animal_name'] as String? ?? '',
       batchType: json['batch_type'] as String? ?? '',
       headCount: (json['head_count'] as num?)?.toInt() ?? 0,
       remainingHeadCount: (json['remaining_head_count'] as num?)?.toInt() ?? 0,
+      receiptCount: (json['receipt_count'] as num?)?.toInt() ?? 0,
       currencyId: json['currency_id'] as int,
       currencyName: json['currency_name'] as String? ?? '',
       purchasePrice: double.parse((json['purchase_price'] ?? 0).toString()),
@@ -1989,6 +2032,120 @@ class LivestockBatch {
       purchaseAmountBase:
           double.parse((json['purchase_amount_base'] ?? 0).toString()),
       status: json['status'] as String?,
+      note: json['note'] as String?,
+    );
+  }
+}
+
+/// One row of a Hayvon kirimi: bitta hayvon va uning narxi.
+class LivestockReceiptLine {
+  final int animalId;
+  final String tagNumber;
+  final String name;
+  final String sex;
+  final String? breed;
+  final String? color;
+  final double price;
+  final bool sold;
+
+  LivestockReceiptLine({
+    required this.animalId,
+    required this.tagNumber,
+    required this.name,
+    required this.sex,
+    this.breed,
+    this.color,
+    required this.price,
+    required this.sold,
+  });
+
+  factory LivestockReceiptLine.fromJson(Map<String, dynamic> json) {
+    return LivestockReceiptLine(
+      animalId: json['animal_id'] as int,
+      tagNumber: json['tag_number'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      sex: json['sex'] as String? ?? 'qoy',
+      breed: json['breed'] as String?,
+      color: json['color'] as String?,
+      price: double.parse((json['price'] ?? 0).toString()),
+      sold: json['sold'] as bool? ?? false,
+    );
+  }
+}
+
+/// Hujjatlar > Chorvachilik > Hayvon kirimi: hayvonlar partiyaga shu hujjat
+/// orqali kiradi, har biri o'z narxi bilan. legacy* - eski Partiya
+/// hujjatidan ko'chirilgan, hali hayvon tanlanmagan boshlar.
+class LivestockReceipt {
+  final int id;
+  final int? invoiceNumber;
+  final DateTime transactionDate;
+  final int livestockBatchId;
+  final String batchName;
+  final String warehouseName;
+  final int regionId;
+  final String regionName;
+  final int supplierId;
+  final String supplierName;
+  final int currencyId;
+  final String currencyName;
+  final double exchangeRate;
+  final double totalAmount;
+  final double totalAmountBase;
+  final int legacyHeadCount;
+  final double legacyAmount;
+  final int headCount;
+  final List<LivestockReceiptLine> lines;
+  final String? note;
+
+  LivestockReceipt({
+    required this.id,
+    this.invoiceNumber,
+    required this.transactionDate,
+    required this.livestockBatchId,
+    required this.batchName,
+    required this.warehouseName,
+    required this.regionId,
+    required this.regionName,
+    required this.supplierId,
+    required this.supplierName,
+    required this.currencyId,
+    required this.currencyName,
+    required this.exchangeRate,
+    required this.totalAmount,
+    required this.totalAmountBase,
+    required this.legacyHeadCount,
+    required this.legacyAmount,
+    required this.headCount,
+    required this.lines,
+    this.note,
+  });
+
+  factory LivestockReceipt.fromJson(Map<String, dynamic> json) {
+    return LivestockReceipt(
+      id: json['id'] as int,
+      invoiceNumber: json['invoice_number'] as int?,
+      transactionDate:
+          DateTime.parse(json['transaction_date'] as String).toLocal(),
+      livestockBatchId: json['livestock_batch_id'] as int,
+      batchName: json['batch_name'] as String? ?? '',
+      warehouseName: json['warehouse_name'] as String? ?? '',
+      regionId: json['region_id'] as int,
+      regionName: json['region_name'] as String? ?? '',
+      supplierId: json['supplier_id'] as int,
+      supplierName: json['supplier_name'] as String? ?? '',
+      currencyId: json['currency_id'] as int,
+      currencyName: json['currency_name'] as String? ?? '',
+      exchangeRate: double.parse((json['exchange_rate'] ?? 1).toString()),
+      totalAmount: double.parse((json['total_amount'] ?? 0).toString()),
+      totalAmountBase: double.parse((json['total_amount_base'] ?? 0).toString()),
+      legacyHeadCount: (json['legacy_head_count'] as num?)?.toInt() ?? 0,
+      legacyAmount: double.parse((json['legacy_amount'] ?? 0).toString()),
+      headCount: (json['head_count'] as num?)?.toInt() ?? 0,
+      lines: ((json['lines'] as List?) ?? [])
+          .cast<Map<String, dynamic>>()
+          .map(LivestockReceiptLine.fromJson)
+          .toList(),
       note: json['note'] as String?,
     );
   }
@@ -2048,6 +2205,18 @@ class LivestockAnimal {
   final double totalCost;
   final double? salePrice;
 
+  /// Nobud bo'lgan sana - zaxiradan chiqqan, tannarxi zarar bo'lgan.
+  final String? diedAt;
+  final String? deathNote;
+
+  /// Tug'ilgan qo'zi: ona/ota raqami, tug'ilgan sana va vazni.
+  final bool isLamb;
+  final String? motherTag;
+  final String? fatherTag;
+  final String? birthDate;
+  final double? birthWeight;
+  final String? note;
+
   LivestockAnimal({
     required this.id,
     required this.tagNumber,
@@ -2065,9 +2234,21 @@ class LivestockAnimal {
     required this.purchaseCost,
     required this.totalCost,
     this.salePrice,
+    this.diedAt,
+    this.deathNote,
+    this.isLamb = false,
+    this.motherTag,
+    this.fatherTag,
+    this.birthDate,
+    this.birthWeight,
+    this.note,
   });
 
   bool get isSold => saleId != null;
+  bool get isDead => diedAt != null;
+
+  /// Sotilgan yoki nobud bo'lgan - partiyada endi yo'q.
+  bool get isGone => isSold || isDead;
 
   factory LivestockAnimal.fromJson(Map<String, dynamic> json) {
     return LivestockAnimal(
@@ -2089,6 +2270,16 @@ class LivestockAnimal {
       salePrice: json['sale_price'] == null
           ? null
           : double.parse(json['sale_price'].toString()),
+      diedAt: json['died_at'] as String?,
+      deathNote: json['death_note'] as String?,
+      isLamb: json['is_lamb'] as bool? ?? false,
+      motherTag: json['mother_tag'] as String?,
+      fatherTag: json['father_tag'] as String?,
+      birthDate: json['birth_date'] as String?,
+      birthWeight: json['birth_weight'] == null
+          ? null
+          : double.parse(json['birth_weight'].toString()),
+      note: json['note'] as String?,
     );
   }
 }
@@ -2114,13 +2305,74 @@ class LivestockRam {
 class LivestockLamb {
   final String tagNumber;
   final String sex;
+  final double? birthWeight;
+  final String? diedAt;
 
-  LivestockLamb({required this.tagNumber, required this.sex});
+  LivestockLamb(
+      {required this.tagNumber, required this.sex, this.birthWeight, this.diedAt});
 
   factory LivestockLamb.fromJson(Map<String, dynamic> json) {
     return LivestockLamb(
       tagNumber: json['tag_number'] as String? ?? '',
       sex: json['sex'] as String? ?? 'qoy',
+      birthWeight: json['birth_weight'] == null
+          ? null
+          : double.parse(json['birth_weight'].toString()),
+      diedAt: json['died_at'] as String?,
+    );
+  }
+}
+
+/// Hisobotlar > Ko'payish: bitta qo'y bo'yicha qochirish va tug'ishlar.
+class LivestockBreedingRow {
+  final int id;
+  final String tagNumber;
+  final String name;
+  final String batchName;
+  final bool isLamb;
+  final bool isSold;
+  final String? diedAt;
+  final int matingCount;
+  final int birthCount;
+  final int failedCount;
+  final int lambCount;
+  final String? lastMatingDate;
+  final String? lastRamTag;
+  final String? expectedBirthDate;
+
+  LivestockBreedingRow({
+    required this.id,
+    required this.tagNumber,
+    required this.name,
+    required this.batchName,
+    required this.isLamb,
+    required this.isSold,
+    this.diedAt,
+    required this.matingCount,
+    required this.birthCount,
+    required this.failedCount,
+    required this.lambCount,
+    this.lastMatingDate,
+    this.lastRamTag,
+    this.expectedBirthDate,
+  });
+
+  factory LivestockBreedingRow.fromJson(Map<String, dynamic> json) {
+    return LivestockBreedingRow(
+      id: json['id'] as int,
+      tagNumber: json['tag_number'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      batchName: json['batch_name'] as String? ?? '',
+      isLamb: json['is_lamb'] as bool? ?? false,
+      isSold: json['is_sold'] as bool? ?? false,
+      diedAt: json['died_at'] as String?,
+      matingCount: (json['mating_count'] as num?)?.toInt() ?? 0,
+      birthCount: (json['birth_count'] as num?)?.toInt() ?? 0,
+      failedCount: (json['failed_count'] as num?)?.toInt() ?? 0,
+      lambCount: (json['lamb_count'] as num?)?.toInt() ?? 0,
+      lastMatingDate: json['last_mating_date'] as String?,
+      lastRamTag: json['last_ram_tag'] as String?,
+      expectedBirthDate: json['expected_birth_date'] as String?,
     );
   }
 }
@@ -2130,7 +2382,9 @@ class LivestockMating {
   final int id;
   final String status; // 'pregnant' | 'born' | 'failed'
   final String eweTag;
+  final String eweName;
   final String? ramTag;
+  final String batchName;
   final String matingDate;
   final String expectedBirthDate;
   final String? birthDate;
@@ -2140,7 +2394,9 @@ class LivestockMating {
     required this.id,
     required this.status,
     required this.eweTag,
+    this.eweName = '',
     this.ramTag,
+    this.batchName = '',
     required this.matingDate,
     required this.expectedBirthDate,
     this.birthDate,
@@ -2152,7 +2408,9 @@ class LivestockMating {
       id: json['id'] as int,
       status: json['status'] as String? ?? 'pregnant',
       eweTag: json['ewe_tag'] as String? ?? '',
+      eweName: json['ewe_name'] as String? ?? '',
       ramTag: json['ram_tag'] as String?,
+      batchName: json['batch_name'] as String? ?? '',
       matingDate: json['mating_date'] as String? ?? '',
       expectedBirthDate: json['expected_birth_date'] as String? ?? '',
       birthDate: json['birth_date'] as String?,
@@ -2242,6 +2500,8 @@ class LivestockExpense {
   final String regionName;
   final int expenseTypeId;
   final String expenseTypeName;
+  final int? expenseNameId;
+  final String? expenseNameName;
   final int cashRegisterId;
   final String cashRegisterName;
   final double totalAmount;
@@ -2257,6 +2517,8 @@ class LivestockExpense {
     required this.regionName,
     required this.expenseTypeId,
     required this.expenseTypeName,
+    this.expenseNameId,
+    this.expenseNameName,
     required this.cashRegisterId,
     required this.cashRegisterName,
     required this.totalAmount,
@@ -2275,6 +2537,8 @@ class LivestockExpense {
       regionName: json['region_name'] as String? ?? '',
       expenseTypeId: json['expense_type_id'] as int,
       expenseTypeName: json['expense_type_name'] as String? ?? '',
+      expenseNameId: json['expense_name_id'] as int?,
+      expenseNameName: json['expense_name_name'] as String?,
       cashRegisterId: json['cash_register_id'] as int,
       cashRegisterName: json['cash_register_name'] as String? ?? '',
       totalAmount: double.parse((json['total_amount'] ?? 0).toString()),

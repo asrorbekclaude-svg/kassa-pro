@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import '../api_client.dart';
 import '../format.dart';
 import '../models/models.dart';
+import '../search.dart';
 import '../theme.dart';
+import '../widgets/effects.dart';
 import '../widgets/app_bottom_sheet.dart';
 import '../widgets/cash_register_form_sheet.dart';
 import '../widgets/currency_rate_form_sheet.dart';
 import '../widgets/livestock_animal_form_sheet.dart';
+import '../widgets/livestock_batch_form_sheet.dart';
 import '../widgets/lookup_form_sheet.dart';
 import '../widgets/product_form_sheet.dart';
 import '../widgets/tg_account_form_sheet.dart';
@@ -21,6 +24,7 @@ enum _ResourceKind {
   investor,
   currencyRate,
   tgAccount,
+  livestockBatch,
   livestockAnimal,
 }
 
@@ -282,6 +286,11 @@ const _categories = <_Category>[
     icon: Icons.pets_rounded,
     resources: [
       _ResourceConfig(
+          route: 'livestock-batches',
+          label: 'Partiyalar',
+          icon: Icons.pets_rounded,
+          kind: _ResourceKind.livestockBatch),
+      _ResourceConfig(
           route: 'livestock-animals',
           label: 'Hayvonlar',
           icon: Icons.pets_rounded,
@@ -328,7 +337,7 @@ class DataScreen extends StatelessWidget {
         crossAxisCount: 3,
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        childAspectRatio: 0.72,
+        childAspectRatio: 0.95,
       ),
       itemCount: _categories.length,
       itemBuilder: (context, index) {
@@ -375,113 +384,31 @@ class _CategoryResourceScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(category.label)),
-      body: ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: category.resources.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
-        itemBuilder: (context, index) {
-          final resource = category.resources[index];
-          final gradient = AppColors.gradientAt(index);
-          return _ResourceListTile(
-            label: resource.label,
-            subtitle: resource.parentLabel != null
-                ? '${resource.parentLabel} bo\'yicha'
-                : null,
-            icon: resource.icon,
-            gradient: gradient,
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                  builder: (_) => _ResourceDetailScreen(
-                      config: resource, color: gradient.first)),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// Same row shape as documents_screen.dart's _DocTypeListTile - a floating
-/// card with a gradient icon badge, title (+ optional subtitle), and a
-/// trailing chevron.
-class _ResourceListTile extends StatelessWidget {
-  final String label;
-  final String? subtitle;
-  final IconData icon;
-  final List<Color> gradient;
-  final VoidCallback onTap;
-
-  const _ResourceListTile({
-    required this.label,
-    this.subtitle,
-    required this.icon,
-    required this.gradient,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: gradient.last.withValues(alpha: 0.16),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+      body: ListView(
+        physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics()),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        children: [
+          GlassGroup(
+            children: [
+              for (var i = 0; i < category.resources.length; i++)
+                GroupRow(
+                  icon: category.resources[i].icon,
+                  gradient: AppColors.gradientAt(i),
+                  title: category.resources[i].label,
+                  subtitle: category.resources[i].parentLabel != null
+                      ? "${category.resources[i].parentLabel} bo'yicha"
+                      : null,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => _ResourceDetailScreen(
+                            config: category.resources[i],
+                            color: AppColors.gradientAt(i).first)),
+                  ),
+                ),
+            ],
           ),
         ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: Material(
-          color: colorScheme.surface,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: gradient,
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(15),
-                    ),
-                    child: Icon(icon, color: Colors.white, size: 22),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(label,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 15.5)),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: 3),
-                          Text(subtitle!,
-                              style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: colorScheme.onSurfaceVariant)),
-                        ],
-                      ],
-                    ),
-                  ),
-                  Icon(Icons.chevron_right_rounded,
-                      color:
-                          colorScheme.onSurfaceVariant.withValues(alpha: 0.5)),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -509,63 +436,48 @@ class _CategoryTile extends StatefulWidget {
 }
 
 class _CategoryTileState extends State<_CategoryTile> {
-  bool _pressed = false;
+
+
+  TextStyle _labelStyle(ColorScheme colorScheme) => TextStyle(
+        fontWeight: FontWeight.w700,
+        fontSize: 12.5,
+        height: 1.2,
+        color: colorScheme.onSurface,
+      );
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        scale: _pressed ? 0.95 : 1,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
-          decoration: BoxDecoration(
-            color: colorScheme.surface,
-            borderRadius: BorderRadius.circular(22),
-            boxShadow: [
-              BoxShadow(
-                color: widget.gradient.last
-                    .withValues(alpha: _pressed ? 0.10 : 0.20),
-                blurRadius: _pressed ? 10 : 20,
-                offset: Offset(0, _pressed ? 4 : 8),
-              ),
-            ],
-          ),
+    return FadeSlideIn(
+      child: Pressable(
+        onTap: widget.onTap,
+        pressedScale: 0.94,
+        child: GlassContainer(
+          radius: 24,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Container(
-                width: 54,
-                height: 54,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: widget.gradient,
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(17),
+              GradientIconBadge(
+                  icon: widget.icon, gradient: widget.gradient, size: 46),
+              const SizedBox(height: 10),
+              // A single long word ("Kontragentlar", "Foydalanuvchilar")
+              // used to wrap mid-word - shrink it onto one line instead.
+              // Multi-word labels may still wrap at a space.
+              if (!widget.label.contains(' '))
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(widget.label,
+                      maxLines: 1, style: _labelStyle(colorScheme)),
+                )
+              else
+                Text(
+                  widget.label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: _labelStyle(colorScheme),
                 ),
-                child: Icon(widget.icon, color: Colors.white, size: 26),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                widget.label,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12.5,
-                  color: colorScheme.onSurface,
-                ),
-              ),
             ],
           ),
         ),
@@ -579,7 +491,11 @@ class _CategoryTileState extends State<_CategoryTile> {
 class _ResourceDetailScreen extends StatefulWidget {
   final _ResourceConfig config;
   final Color color;
-  const _ResourceDetailScreen({required this.config, required this.color});
+
+  /// Opened from the global search - prefill the list's search box.
+  final String? initialQuery;
+  const _ResourceDetailScreen(
+      {required this.config, required this.color, this.initialQuery});
 
   @override
   State<_ResourceDetailScreen> createState() => _ResourceDetailScreenState();
@@ -593,6 +509,94 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
   /// (masalan qaytadan aktiv qilish uchun) ko'rinadi. Mirrors the web app's
   /// showPassiveItems.
   bool _showPassive = false;
+
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  /// "Passivlar" on/off chip - replaces the old unlabeled eye icon in the
+  /// AppBar, which users couldn't tell the meaning of.
+  Widget _passiveToggle(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: FilterChip(
+        label: const Text('Passivlar'),
+        avatar: Icon(
+            _showPassive
+                ? Icons.visibility_rounded
+                : Icons.visibility_off_rounded,
+            size: 16),
+        showCheckmark: false,
+        selected: _showPassive,
+        visualDensity: VisualDensity.compact,
+        onSelected: (value) => setState(() => _showPassive = value),
+      ),
+    );
+  }
+
+  /// Everything a row shows, lower-cased - what the search box matches on.
+  String _searchText(dynamic item) {
+    final List<String?> parts;
+    switch (_config.kind) {
+      case _ResourceKind.lookup:
+      case _ResourceKind.investor:
+        final row = item as NamedItem;
+        parts = [row.name, row.parentName, row.directionName];
+        break;
+      case _ResourceKind.cashRegister:
+        final row = item as CashRegister;
+        parts = [row.name, row.typeName, row.currencyName];
+        break;
+      case _ResourceKind.user:
+        final row = item as UserAccount;
+        parts = [
+          row.displayName,
+          row.login,
+          row.companyName,
+          row.branchName,
+          row.regionName,
+          row.warehouseName,
+        ];
+        break;
+      case _ResourceKind.product:
+        final row = item as Product;
+        parts = [
+          row.name,
+          row.artikul,
+          row.productTypeName,
+          row.brandName,
+          row.unitName,
+        ];
+        break;
+      case _ResourceKind.currencyRate:
+        final row = item as CurrencyRate;
+        parts = [row.baseCurrencyName, row.currencyName];
+        break;
+      case _ResourceKind.tgAccount:
+        final row = item as TgAccount;
+        parts = [
+          row.displayLabel,
+          row.phoneNumber,
+          row.telegramUsername,
+          row.counterpartyName,
+        ];
+        break;
+      case _ResourceKind.livestockBatch:
+        final row = item as LivestockBatch;
+        parts = [row.animalName, row.warehouseName, row.supplierName];
+        break;
+      case _ResourceKind.livestockAnimal:
+        final row = item as LivestockAnimalCard;
+        parts = [row.tagNumber, row.name, row.breed, row.color];
+        break;
+    }
+    return parts.whereType<String>().join(' ').toLowerCase();
+  }
 
   _ResourceConfig get _config => widget.config;
 
@@ -615,6 +619,10 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
   void initState() {
     super.initState();
     _future = _load();
+    if (widget.initialQuery != null) {
+      _searchController.text = widget.initialQuery!;
+      _query = widget.initialQuery!.trim().toLowerCase();
+    }
   }
 
   Future<List<dynamic>> _load() {
@@ -632,6 +640,8 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
         return ApiClient.instance.getCurrencyRates();
       case _ResourceKind.tgAccount:
         return ApiClient.instance.getTgAccounts();
+      case _ResourceKind.livestockBatch:
+        return ApiClient.instance.getLivestockBatches();
       case _ResourceKind.livestockAnimal:
         return ApiClient.instance.getLivestockAnimalCards();
     }
@@ -684,6 +694,9 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
       case _ResourceKind.tgAccount:
         sheet = TgAccountFormSheet(existing: existing as TgAccount);
         break;
+      case _ResourceKind.livestockBatch:
+        sheet = LivestockBatchFormSheet(existing: existing as LivestockBatch?);
+        break;
       case _ResourceKind.livestockAnimal:
         sheet =
             LivestockAnimalFormSheet(existing: existing as LivestockAnimalCard?);
@@ -713,6 +726,10 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
       case _ResourceKind.product:
         title = (item as Product).name;
         action = () => ApiClient.instance.deleteProduct(item.id);
+        break;
+      case _ResourceKind.livestockBatch:
+        title = (item as LivestockBatch).animalName;
+        action = () => ApiClient.instance.deleteLivestockBatch(item.id);
         break;
       case _ResourceKind.livestockAnimal:
         title = (item as LivestockAnimalCard).tagNumber;
@@ -766,6 +783,7 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
     if (item is CurrencyRate) return item.id;
     if (item is TgAccount) return item.id;
     if (item is LivestockAnimalCard) return item.id;
+    if (item is LivestockBatch) return item.id;
     throw StateError('Unknown item type: $item');
   }
 
@@ -928,6 +946,23 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
           ),
         );
         break;
+      case _ResourceKind.livestockBatch:
+        final row = item as LivestockBatch;
+        final subtitleParts = [
+          if (row.status == 'closed') 'Yopilgan',
+          '${row.remainingHeadCount}/${row.headCount} bosh',
+          '${appAmountFormat.format(row.purchaseAmount)} ${row.currencyName}',
+          row.warehouseName,
+          row.supplierName,
+        ].where((p) => p.isNotEmpty).join(' · ');
+        tile = Card(
+          child: ListTile(
+            leading: _leadingIcon,
+            title: Text(row.animalName),
+            subtitle: Text(subtitleParts),
+          ),
+        );
+        break;
       case _ResourceKind.livestockAnimal:
         final row = item as LivestockAnimalCard;
         final subtitleParts = [
@@ -1019,18 +1054,6 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_config.label),
-        actions: [
-          if (_supportsPassive)
-            IconButton(
-              icon: Icon(_showPassive
-                  ? Icons.visibility_off_rounded
-                  : Icons.visibility_rounded),
-              tooltip: _showPassive
-                  ? 'Passivlarni yashirish'
-                  : "Passivlarni ko'rsatish",
-              onPressed: () => setState(() => _showPassive = !_showPassive),
-            ),
-        ],
       ),
       body: RefreshIndicator(
         onRefresh: _reload,
@@ -1038,7 +1061,7 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
           future: _future,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
+              return const SkeletonList();
             }
             if (snapshot.hasError) {
               return ListView(
@@ -1052,31 +1075,219 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
             }
             final rows = _visibleRows(snapshot.data ?? []);
             if (rows.isEmpty) {
+              final colorScheme = Theme.of(context).colorScheme;
               return ListView(
-                children: const [
-                  Padding(
-                    padding: EdgeInsets.only(top: 120),
-                    child: Center(child: Text("Hozircha ma'lumot yo'q.")),
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+                children: [
+                  if (_supportsPassive) _passiveToggle(context),
+                  const SizedBox(height: 90),
+                  Center(
+                    child: FadeSlideIn(
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 84,
+                            height: 84,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: widget.color.withValues(alpha: 0.14),
+                            ),
+                            child: Icon(_config.icon,
+                                size: 38, color: widget.color),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text("Hozircha ma'lumot yo'q",
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w700)),
+                          if (_config.kind != _ResourceKind.tgAccount) ...[
+                            const SizedBox(height: 6),
+                            Text("Birinchisini «Qo'shish» tugmasi bilan kiriting",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: colorScheme.onSurfaceVariant)),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               );
             }
-            return ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: rows.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (context, index) => _buildTile(rows[index]),
+            final filtered = _query.isEmpty
+                ? rows
+                : rows
+                    .where((row) => _searchText(row).contains(_query))
+                    .toList();
+            final colorScheme = Theme.of(context).colorScheme;
+            // Item 0 is the search header; an empty result adds one
+            // "nothing found" item after it.
+            final extra = filtered.isEmpty ? 2 : 1;
+            return ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics()),
+              // Bottom room so the FAB never covers the last row.
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+              itemCount: filtered.length + extra,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        GlassSearchField(
+                          controller: _searchController,
+                          hint: '${_config.label} ichidan qidirish',
+                          onChanged: (value) => setState(
+                              () => _query = value.trim().toLowerCase()),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 6, 0, 0),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _query.isEmpty
+                                      ? '${rows.length} ta yozuv'
+                                      : '${filtered.length} / ${rows.length} ta topildi',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              if (_supportsPassive) _passiveToggle(context),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                if (filtered.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 60),
+                    child: Column(
+                      children: [
+                        Icon(Icons.search_off_rounded,
+                            size: 44, color: colorScheme.onSurfaceVariant),
+                        const SizedBox(height: 10),
+                        Text('Hech narsa topilmadi',
+                            style: TextStyle(
+                                color: colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  );
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: FadeSlideIn(
+                      offsetY: 14, child: _buildTile(filtered[index - 1])),
+                );
+              },
             );
           },
         ),
       ),
       floatingActionButton: _config.kind == _ResourceKind.tgAccount
           ? null
-          : FloatingActionButton.extended(
-              onPressed: () => _openForm(),
-              icon: const Icon(Icons.add),
-              label: const Text("Qo'shish"),
-            ),
+          : GradientFab(onPressed: () => _openForm()),
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Global search sources (Umumiy qidiruv) - here because _ResourceConfig and
+// _ResourceDetailScreen are private to this file.
+// ---------------------------------------------------------------------------
+
+void _openResource(BuildContext context, _ResourceConfig config, Color color,
+    {String? query}) {
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => _ResourceDetailScreen(
+          config: config, color: color, initialQuery: query),
+    ),
+  );
+}
+
+/// Every Ma'lumotlar resource (Kontragent turlari, Mahsulot, Kassa...) as a
+/// destination.
+List<SearchEntry> dataSearchDestinations() {
+  final entries = <SearchEntry>[];
+  for (var c = 0; c < _categories.length; c++) {
+    final category = _categories[c];
+    final gradient = AppColors.gradientAt(c);
+    for (final resource in category.resources) {
+      entries.add(SearchEntry(
+        title: resource.label,
+        subtitle: "Ma'lumot · ${category.label}",
+        icon: resource.icon,
+        gradient: gradient,
+        open: (context) => _openResource(context, resource, gradient.first),
+      ));
+    }
+  }
+  return entries;
+}
+
+_ResourceConfig? _resourceByRoute(String route) {
+  for (final category in _categories) {
+    for (final resource in category.resources) {
+      if (resource.route == route) return resource;
+    }
+  }
+  return null;
+}
+
+/// Global search over the records people look up most: kontragentlar
+/// (yuk beruvchi, mijoz, jismoniy shaxs), investorlar, mahsulotlar, kassalar.
+/// Tapping a hit opens that list already filtered to it.
+Future<List<SearchEntry>> searchDataRecords(String lowerQuery) async {
+  const lookupRoutes = ['suppliers', 'customers', 'individuals', 'investors'];
+  final results = await Future.wait([
+    for (final route in lookupRoutes)
+      ApiClient.instance.getLookup(route).catchError((_) => <NamedItem>[]),
+    ApiClient.instance.getProducts().catchError((_) => <Product>[]),
+    ApiClient.instance.getCashRegisters().catchError((_) => <CashRegister>[]),
+  ]);
+  final hits = <SearchEntry>[];
+
+  void add(String route, String title, String? subtitle) {
+    final config = _resourceByRoute(route);
+    if (config == null) return;
+    final gradient = AppColors.gradientAt(hits.length);
+    hits.add(SearchEntry(
+      title: title,
+      subtitle: [config.label, if (subtitle != null && subtitle.isNotEmpty) subtitle]
+          .join(' · '),
+      icon: config.icon,
+      gradient: gradient,
+      open: (context) =>
+          _openResource(context, config, gradient.first, query: title),
+    ));
+  }
+
+  for (var i = 0; i < lookupRoutes.length; i++) {
+    for (final item in results[i] as List<NamedItem>) {
+      if (anyFieldMatches([item.name, item.parentName], lowerQuery)) {
+        add(lookupRoutes[i], item.name, item.parentName);
+      }
+    }
+  }
+  for (final p in results[lookupRoutes.length] as List<Product>) {
+    if (anyFieldMatches([p.name, p.artikul, p.brandName], lowerQuery)) {
+      add('products', p.name,
+          [p.artikul, p.brandName].whereType<String>().join(' · '));
+    }
+  }
+  for (final r in results[lookupRoutes.length + 1] as List<CashRegister>) {
+    if (anyFieldMatches([r.name, r.currencyName], lowerQuery)) {
+      add('cash-registers', r.name, r.currencyName);
+    }
+  }
+  return hits;
 }

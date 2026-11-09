@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../api_client.dart';
 import '../config.dart';
 import '../models/models.dart';
-import '../theme.dart';
 import '../widgets/auth_widgets.dart';
 
 /// Yangi mijoz o'z kompaniyasini ochadi va uning birinchi Admini bo'ladi
@@ -98,7 +97,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
         child: Column(

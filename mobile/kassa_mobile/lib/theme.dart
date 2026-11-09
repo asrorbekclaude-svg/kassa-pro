@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'widgets/effects.dart';
 
 /// Brand colors and the shared design tokens used across every screen -
 /// centralized here so the app reads as one colorful, consistent system
@@ -29,9 +32,7 @@ class AppColors {
   /// read as one deliberate accent rather than separate color choices.
   static const heroGradient = <Color>[Color(0xFF0F766E), Color(0xFF10B981)];
 
-  /// Fixed app bar color - same in light and dark mode, so the top bar
-  /// always reads as an intentional brand color instead of clashing with
-  /// whichever scheme the rest of the screen is using.
+  /// Deep brand color (drawer avatar text and similar small accents).
   static const appBarColor = Color(0xFF115E59);
 
   /// Semantic colors for Kirim/Chiqim and "they owe us"/"we owe them" - every
@@ -45,6 +46,27 @@ class AppColors {
   static const expenseGradient = <Color>[Color(0xFFB91C1C), Color(0xFFF87171)];
 
   static const scaffoldBackground = Color(0xFFF3FBF8);
+
+  /// Glass + gradient backdrop (see widgets/effects.dart AppBackdrop): a soft
+  /// base gradient plus three large faded color blobs.
+  static const backdropLight = <Color>[Color(0xFFEFFAF6), Color(0xFFE6F4F8)];
+  static const backdropDark = <Color>[Color(0xFF071417), Color(0xFF0B1B24)];
+  static const blobsLight = <Color>[
+    Color(0x5534D399), // emerald
+    Color(0x4438BDF8), // sky
+    Color(0x3399F6E4), // teal
+  ];
+  static const blobsDark = <Color>[
+    Color(0x550D9488),
+    Color(0x332563EB),
+    Color(0x3310B981),
+  ];
+
+  /// Frosted glass surface fill/border.
+  static const glassFillLight = Color(0xC7FFFFFF);
+  static const glassFillDark = Color(0x99132529);
+  static const glassBorderLight = Color(0xCCFFFFFF);
+  static const glassBorderDark = Color(0x1FFFFFFF);
 }
 
 ThemeData buildAppTheme({bool dark = false}) {
@@ -56,45 +78,92 @@ ThemeData buildAppTheme({bool dark = false}) {
   return ThemeData(
     useMaterial3: true,
     colorScheme: colorScheme,
-    scaffoldBackgroundColor: dark ? null : AppColors.scaffoldBackground,
-    // A fixed dark brand color instead of colorScheme.primary, which swings
-    // from a light teal in the light scheme to a near-white tone in the dark
-    // scheme (Material's dark ColorScheme.primary is meant for text/icons on
-    // dark surfaces, not as a fill) - that swing is what made the app bar
-    // look mismatched against the rest of the screen in dark mode.
-    appBarTheme: const AppBarThemeData(
-      backgroundColor: AppColors.appBarColor,
-      foregroundColor: Colors.white,
+    // Transparent: every route paints AppBackdrop itself inside its page
+    // transition (GlassPageTransitionsBuilder), so scaffolds just sit on it.
+    scaffoldBackgroundColor: Colors.transparent,
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: GlassPageTransitionsBuilder(),
+      TargetPlatform.iOS: GlassPageTransitionsBuilder(),
+      TargetPlatform.windows: GlassPageTransitionsBuilder(),
+      TargetPlatform.linux: GlassPageTransitionsBuilder(),
+      TargetPlatform.macOS: GlassPageTransitionsBuilder(),
+      TargetPlatform.fuchsia: GlassPageTransitionsBuilder(),
+    }),
+    // The bar is transparent over the gradient backdrop (glass style), so
+    // its text/icons follow the scheme's onSurface instead of fixed white.
+    appBarTheme: AppBarThemeData(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      foregroundColor: colorScheme.onSurface,
       elevation: 0,
+      scrolledUnderElevation: 0,
       centerTitle: false,
+      systemOverlayStyle:
+          (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+              .copyWith(statusBarColor: Colors.transparent),
       titleTextStyle: TextStyle(
-        color: Colors.white,
-        fontSize: 20,
-        fontWeight: FontWeight.bold,
+        color: colorScheme.onSurface,
+        fontSize: 22,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.3,
       ),
     ),
-    cardTheme: const CardThemeData(
-      elevation: 2,
+    cardTheme: CardThemeData(
+      elevation: 0,
       margin: EdgeInsets.zero,
-      shadowColor: Color(0x1A000000),
+      color: dark ? AppColors.glassFillDark : AppColors.glassFillLight,
+      surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(20))),
+        borderRadius: const BorderRadius.all(Radius.circular(20)),
+        side: BorderSide(
+            color:
+                dark ? AppColors.glassBorderDark : AppColors.glassBorderLight),
+      ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    ),
+    dialogTheme: const DialogThemeData(
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(26))),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    drawerTheme: const DrawerThemeData(
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.horizontal(right: Radius.circular(28))),
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
       fillColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         borderSide: BorderSide.none,
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+        // Big thumb-friendly buttons ("katta tugmalar").
+        minimumSize: const Size(64, 52),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 22),
         textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
       ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(48, 46),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+      ),
+    ),
+    listTileTheme: const ListTileThemeData(
+      minVerticalPadding: 12,
+      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 2),
     ),
     chipTheme: ChipThemeData(
       shape: const StadiumBorder(),

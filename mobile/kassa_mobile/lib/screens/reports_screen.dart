@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 import '../api_client.dart';
 import '../format.dart';
 import '../models/models.dart';
+import '../search.dart';
 import '../theme.dart';
+import '../widgets/effects.dart';
 
 const _amountFormat = appAmountFormat;
 
@@ -20,53 +22,90 @@ const _cashLedgerDocTypeLabels = {
   'chiqim': 'Chiqim',
 };
 
-/// Hisobotlar: three read-only region reports, mirroring the web app's
-/// Hisobotlar tab (Hudud bo'yicha kassa oqimi / haqdorlik-qarzdorlik / kassa
-/// sverkasi) one-for-one, including section order and labels.
+class _ReportEntry {
+  final String label;
+  final String subtitle;
+  final IconData icon;
+  final Widget Function(UserAccount account) builder;
+  const _ReportEntry(this.label, this.subtitle, this.icon, this.builder);
+}
+
+class _ReportSection {
+  final String title;
+  final List<_ReportEntry> reports;
+  const _ReportSection(this.title, this.reports);
+}
+
+final _reportSections = [
+  _ReportSection('Moliya', [
+    _ReportEntry('Balans', 'Aktiv, passiv va foyda', Icons.account_balance_rounded,
+        (account) => _FinancialBalanceTab(account: account)),
+    _ReportEntry('Kassa oqimi', "Kunlar bo'yicha kirim va chiqim", Icons.show_chart_rounded,
+        (account) => _CashFlowTimelineTab(account: account)),
+    _ReportEntry('Kontragent haqdorlik/qarzdorlik', "Kim kimga qancha qarz",
+        Icons.people_alt_rounded, (_) => const _CounterpartyBalancesTab()),
+  ]),
+  _ReportSection("Hududlar", [
+    _ReportEntry("Hudud bo'yicha kassa oqimi", "Har bir hudud kirim/chiqimi",
+        Icons.map_rounded, (_) => const _RegionCashflowTab()),
+    _ReportEntry('Hudud haqdorlik/qarzdorlik', 'Hududlararo hisob-kitob',
+        Icons.compare_arrows_rounded, (_) => const _RegionBalancesTab()),
+    _ReportEntry("Hudud bo'yicha kassa sverkasi", "Hudud kassalari harakati",
+        Icons.fact_check_rounded, (_) => const _RegionReconciliationTab()),
+  ]),
+  _ReportSection('Mahsulot va kassa', [
+    _ReportEntry("Mahsulot qoldig'i", 'Ombordagi qoldiq', Icons.inventory_2_rounded,
+        (_) => const _ProductStockTab()),
+    _ReportEntry('Mahsulot sverkasi', 'Mahsulot kirim-chiqim tarixi',
+        Icons.receipt_long_rounded, (_) => const _ProductLedgerTab()),
+    _ReportEntry('Kassa sverkasi', 'Kassa kirim-chiqim tarixi',
+        Icons.point_of_sale_rounded, (_) => const _CashLedgerTab()),
+  ]),
+  _ReportSection('Chorvachilik', [
+    _ReportEntry('Hayvonlar', "Har bir hayvon: tannarx, foyda, nechta tug'di",
+        Icons.pets_rounded, (_) => const _AnimalsTab()),
+    _ReportEntry("Ko'payish", "Qochirish, tug'ish va qo'zilar",
+        Icons.child_friendly_rounded, (_) => const _BreedingTab()),
+    _ReportEntry('Partiya', "Partiyalar bo'yicha tannarx va xarajat",
+        Icons.groups_rounded, (_) => const _LivestockBatchesTab()),
+  ]),
+];
+
+/// Hisobotlar: bo'limlarga ajratilgan ro'yxat - bosilsa hisobot alohida
+/// ekranda ochiladi (Ma'lumotlar/Hujjatlar bilan bir xil drill-down qolipi;
+/// 12 ta yorliqni yon tomonga surish noqulay edi).
 class ReportsScreen extends StatelessWidget {
   final UserAccount account;
   const ReportsScreen({super.key, required this.account});
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 9,
-      child: Column(
-        children: [
-          Material(
-            color: Theme.of(context).scaffoldBackgroundColor,
-            child: const TabBar(
-              isScrollable: true,
-              tabs: [
-                Tab(text: 'Balans'),
-                Tab(text: 'Kassa oqimi'),
-                Tab(text: "Hudud bo'yicha kassa oqimi"),
-                Tab(text: 'Hudud haqdorlik/qarzdorlik'),
-                Tab(text: "Hudud bo'yicha kassa sverkasi"),
-                Tab(text: 'Kontragent haqdorlik/qarzdorlik'),
-                Tab(text: "Mahsulot qoldig'i"),
-                Tab(text: 'Mahsulot sverkasi'),
-                Tab(text: 'Kassa sverkasi'),
-              ],
-            ),
+    var colorIndex = 0;
+    return ListView(
+      physics:
+          const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      children: [
+        for (final section in _reportSections)
+          GlassGroup(
+            title: section.title,
+            children: [
+              for (final report in section.reports)
+                GroupRow(
+                  icon: report.icon,
+                  gradient: AppColors.gradientAt(colorIndex++),
+                  title: report.label,
+                  subtitle: report.subtitle,
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => Scaffold(
+                      appBar: AppBar(title: Text(report.label)),
+                      body: report.builder(account),
+                    ),
+                  )),
+                ),
+            ],
           ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                _FinancialBalanceTab(account: account),
-                _CashFlowTimelineTab(account: account),
-                const _RegionCashflowTab(),
-                const _RegionBalancesTab(),
-                const _RegionReconciliationTab(),
-                const _CounterpartyBalancesTab(),
-                const _ProductStockTab(),
-                const _ProductLedgerTab(),
-                const _CashLedgerTab(),
-              ],
-            ),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -180,7 +219,7 @@ class _FinancialBalanceTabState extends State<_FinancialBalanceTab>
   Widget build(BuildContext context) {
     super.build(context);
     if (_filtersLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const SkeletonList();
     }
     return RefreshIndicator(
       onRefresh: _reload,
@@ -205,8 +244,8 @@ class _FinancialBalanceTabState extends State<_FinancialBalanceTab>
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Padding(
-                    padding: EdgeInsets.only(top: 60),
-                    child: Center(child: CircularProgressIndicator()),
+                    padding: EdgeInsets.only(top: 8),
+                    child: SkeletonList(),
                   );
                 }
                 if (snapshot.hasError) return _ErrorState(snapshot.error!);
@@ -932,7 +971,7 @@ class _CashFlowTimelineTabState extends State<_CashFlowTimelineTab>
   Widget build(BuildContext context) {
     super.build(context);
     if (_filtersLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const SkeletonList();
     }
     return RefreshIndicator(
       onRefresh: _reload,
@@ -957,8 +996,8 @@ class _CashFlowTimelineTabState extends State<_CashFlowTimelineTab>
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Padding(
-                    padding: EdgeInsets.only(top: 60),
-                    child: Center(child: CircularProgressIndicator()),
+                    padding: EdgeInsets.only(top: 8),
+                    child: SkeletonList(),
                   );
                 }
                 if (snapshot.hasError) return _ErrorState(snapshot.error!);
@@ -1401,7 +1440,7 @@ class _RegionCashflowTabState extends State<_RegionCashflowTab>
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const SkeletonList();
           }
           if (snapshot.hasError) return _ErrorState(snapshot.error!);
           final rows = snapshot.data ?? [];
@@ -1464,7 +1503,7 @@ class _RegionBalancesTabState extends State<_RegionBalancesTab>
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const SkeletonList();
           }
           if (snapshot.hasError) return _ErrorState(snapshot.error!);
           final rows = snapshot.data ?? [];
@@ -1575,7 +1614,7 @@ class _RegionReconciliationTabState extends State<_RegionReconciliationTab>
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const SkeletonList();
           }
           if (snapshot.hasError) return _ErrorState(snapshot.error!);
           final rows = snapshot.data ?? [];
@@ -1632,6 +1671,494 @@ class _RegionReconciliationTabState extends State<_RegionReconciliationTab>
   }
 }
 
+double _num(dynamic value) => double.tryParse('${value ?? 0}') ?? 0;
+
+String _isoToDisplay(String? value) =>
+    value == null ? '' : value.split('-').reversed.join('.');
+
+/// Partiya hisoboti: har bir partiyaning tannarx tarkibi (hayvon, yem,
+/// xarajat turlari), bosh boshiga va sotuv. Mirrors the web app's
+/// loadLivestockBatchesReport.
+class _LivestockBatchesTab extends StatefulWidget {
+  const _LivestockBatchesTab();
+
+  @override
+  State<_LivestockBatchesTab> createState() => _LivestockBatchesTabState();
+}
+
+class _LivestockBatchesTabState extends State<_LivestockBatchesTab>
+    with AutomaticKeepAliveClientMixin {
+  late Future<List<Map<String, dynamic>>> _future;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = ApiClient.instance.getLivestockBatchesReport();
+  }
+
+  Future<void> _reload() async {
+    setState(() => _future = ApiClient.instance.getLivestockBatchesReport());
+    await _future;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return RefreshIndicator(
+      onRefresh: _reload,
+      child: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const SkeletonList();
+          }
+          if (snapshot.hasError) return _ErrorState(snapshot.error!);
+          final rows = snapshot.data ?? [];
+          if (rows.isEmpty) return const _EmptyState();
+          final colorScheme = Theme.of(context).colorScheme;
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: rows.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final r = rows[index];
+              final currency = '${r['currency_name'] ?? ''}';
+              final headCount = (r['head_count'] as num?)?.toInt() ?? 0;
+              final totalCost = _num(r['total_cost']);
+              final breakdown = (r['expense_breakdown'] as List? ?? [])
+                  .cast<Map<String, dynamic>>();
+              String money(double v) => '${_amountFormat.format(v)} $currency';
+              return Card(
+                child: ExpansionTile(
+                  shape: const Border(),
+                  title: Text('${r['animal_name']}',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(
+                      [
+                        r['region_name'],
+                        r['supplier_name'],
+                        r['status'] == 'closed' ? 'Yopilgan' : 'Aktiv',
+                        '${r['remaining_head_count']}/$headCount bosh',
+                      ].where((p) => p != null && '$p'.isNotEmpty).join(' · '),
+                      style: TextStyle(
+                          fontSize: 13, color: colorScheme.onSurfaceVariant)),
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(money(totalCost),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.expense)),
+                      Text(
+                          'bosh: ${money(headCount > 0 ? totalCost / headCount : 0)}',
+                          style: const TextStyle(fontSize: 12)),
+                    ],
+                  ),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  children: [
+                    _Figure(
+                        label: 'Hayvon tannarxi',
+                        value: _num(r['purchase_amount']),
+                        color: colorScheme.onSurface),
+                    _Figure(
+                        label: 'Yem (mahsulot)',
+                        value: _num(r['product_expense_total']),
+                        color: colorScheme.onSurface),
+                    for (final item in breakdown)
+                      _Figure(
+                          label: '${item['label']}',
+                          value: _num(item['amount']),
+                          color: colorScheme.onSurface),
+                    _Figure(
+                        label: 'Jami xarajat',
+                        value: totalCost,
+                        color: AppColors.expense),
+                    _Figure(
+                        label: 'Sotuv (${r['sold_head_count']} bosh)',
+                        value: _num(r['total_sale']),
+                        color: AppColors.income),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Hayvonlar hisoboti: har bir hayvonning tannarxi (xarid + xarajat
+/// ulushi), sotuv, foyda/zarar, nechta tug'gani va qo'zilari. Qidiruv va
+/// holat filtri bilan. Mirrors the web app's loadLivestockAnimalsReport.
+class _AnimalsTab extends StatefulWidget {
+  const _AnimalsTab();
+
+  @override
+  State<_AnimalsTab> createState() => _AnimalsTabState();
+}
+
+class _AnimalsTabState extends State<_AnimalsTab>
+    with AutomaticKeepAliveClientMixin {
+  late Future<List<Map<String, dynamic>>> _future;
+  String _query = '';
+  String _status = '';
+
+  static const _statusFilters = {
+    '': 'Hammasi',
+    'alive': 'Partiyada',
+    'sold': 'Sotilgan',
+    'dead': 'Nobud',
+    'lamb': "Qo'zilar",
+  };
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = ApiClient.instance.getLivestockAnimalsReport();
+  }
+
+  Future<void> _reload() async {
+    setState(() => _future = ApiClient.instance.getLivestockAnimalsReport());
+    await _future;
+  }
+
+  bool _matches(Map<String, dynamic> r) {
+    final dead = r['died_at'] != null;
+    final sold = r['is_sold'] == true;
+    if (_status == 'alive' && (dead || sold)) return false;
+    if (_status == 'sold' && !sold) return false;
+    if (_status == 'dead' && !dead) return false;
+    if (_status == 'lamb' && r['is_lamb'] != true) return false;
+    final q = _query.trim().toLowerCase();
+    return q.isEmpty ||
+        '${r['tag_number']}'.toLowerCase().contains(q) ||
+        '${r['name'] ?? ''}'.toLowerCase().contains(q) ||
+        '${r['batch_name'] ?? ''}'.toLowerCase().contains(q);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    return RefreshIndicator(
+      onRefresh: _reload,
+      child: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const SkeletonList();
+          }
+          if (snapshot.hasError) return _ErrorState(snapshot.error!);
+          final all = snapshot.data ?? [];
+          if (all.isEmpty) return const _EmptyState();
+          final rows = all.where(_matches).toList();
+          final alive = rows
+              .where((r) => r['died_at'] == null && r['is_sold'] != true)
+              .toList();
+          final profit = rows.fold<double>(0, (s, r) => s + _num(r['profit']));
+          final stockCost =
+              alive.fold<double>(0, (s, r) => s + _num(r['total_cost']));
+          final currencies =
+              rows.map((r) => _currencyCode('${r['currency_name'] ?? ''}')).toSet();
+          final currencySuffix =
+              currencies.length == 1 ? ', ${currencies.first}' : '';
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              TextField(
+                decoration: const InputDecoration(
+                    labelText: 'Qidirish (raqam, nom, partiya)',
+                    prefixIcon: Icon(Icons.search_rounded)),
+                onChanged: (value) => setState(() => _query = value),
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final entry in _statusFilters.entries)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(entry.value),
+                          selected: _status == entry.key,
+                          onSelected: (_) =>
+                              setState(() => _status = entry.key),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                          "${rows.length} ta hayvon · partiyada ${alive.length} · tug'ish ${rows.fold<int>(0, (s, r) => s + ((r['birth_count'] as num?)?.toInt() ?? 0))} · qo'zi ${rows.fold<int>(0, (s, r) => s + ((r['lamb_count'] as num?)?.toInt() ?? 0))}",
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 6),
+                      _Figure(
+                          label: 'Qoldiq tannarxi$currencySuffix',
+                          value: stockCost.roundToDouble(),
+                          color: colorScheme.onSurface),
+                      _Figure(
+                          label: 'Foyda / zarar$currencySuffix',
+                          value: profit.roundToDouble(),
+                          color: profit < 0
+                              ? AppColors.expense
+                              : AppColors.income),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              for (final r in rows) _animalCard(r, colorScheme),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _animalCard(Map<String, dynamic> r, ColorScheme colorScheme) {
+    final dead = r['died_at'] != null;
+    final sold = r['is_sold'] == true;
+    final pregnant = r['is_pregnant'] == true;
+    final profit = r['profit'] == null ? null : _num(r['profit']);
+    final (statusText, statusColor) = dead
+        ? ('Nobud ${_isoToDisplay(r['died_at'] as String?)}', AppColors.expense)
+        : sold
+            ? ('Sotilgan ${_isoToDisplay(r['sold_on'] as String?)}', colorScheme.onSurfaceVariant)
+            : pregnant
+                ? ("Bo'g'oz", const Color(0xFFE29A1B))
+                : ('Partiyada', AppColors.income);
+    final isEwe = r['sex'] == 'qoy';
+    final sired = (r['sired_count'] as num?)?.toInt() ?? 0;
+    final meta = [
+      isEwe ? "Qo'y" : "Qo'chqor",
+      r['breed'],
+      if (r['is_lamb'] == true) "qo'zi, onasi ${r['mother_tag'] ?? '—'}",
+      r['batch_name'],
+    ].where((p) => p != null && '$p'.isNotEmpty).join(' · ');
+    final labelStyle =
+        TextStyle(fontSize: 11.5, color: colorScheme.onSurfaceVariant);
+    const valueStyle = TextStyle(fontSize: 15, fontWeight: FontWeight.bold);
+
+    Widget figure(String label, String value, {Color? color, String? sub}) =>
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: labelStyle),
+              const SizedBox(height: 2),
+              Text(value, style: valueStyle.copyWith(color: color)),
+              if (sub != null) Text(sub, style: labelStyle),
+            ],
+          ),
+        );
+
+    return Opacity(
+      opacity: dead || sold ? 0.65 : 1,
+      child: Card(
+        margin: const EdgeInsets.only(top: 8),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text.rich(TextSpan(children: [
+                      TextSpan(
+                          text: '${r['tag_number']}',
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      if ('${r['name'] ?? ''}'.isNotEmpty)
+                        TextSpan(text: '  ${r['name']}'),
+                    ]), style: const TextStyle(fontSize: 15.5)),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(statusText,
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: statusColor)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(meta,
+                  style: TextStyle(
+                      fontSize: 13, color: colorScheme.onSurfaceVariant)),
+              const Divider(height: 18),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  figure('Tannarx', _money(r['total_cost']),
+                      sub: 'xarajat ${_money(r['expense_cost'])}'),
+                  if (sold || profit != null)
+                    figure(profit != null && profit < 0 ? 'Zarar' : 'Foyda',
+                        profit == null ? '—' : _money(profit),
+                        color: (profit ?? 0) < 0
+                            ? AppColors.expense
+                            : AppColors.income,
+                        sub: sold ? 'sotuv ${_money(r['sale_price'])}' : null)
+                  else
+                    figure('Xarid', _money(r['purchase_cost'])),
+                  isEwe
+                      ? figure("Tug'di / qo'zi",
+                          '${r['birth_count']} / ${r['lamb_count']}')
+                      : figure("Qo'zi otasi", sired > 0 ? '$sired ta' : '—'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Katta summalar (so'm) tiyinsiz - kartochkada joy tejash uchun.
+String _money(dynamic value) {
+  final v = _num(value);
+  return _amountFormat.format(v.abs() >= 1000 ? v.roundToDouble() : v);
+}
+
+/// "So'm (UZS)" -> "UZS".
+String _currencyCode(String name) =>
+    RegExp(r'\(([^)]+)\)').firstMatch(name)?.group(1) ?? name;
+
+/// Ko'payish hisoboti: har bir qo'y - nechta qochirilgan, tug'gan, qo'zi
+/// bergan, oxirgi qochirish va holati. Mirrors the web app's
+/// loadLivestockBreedingReport.
+class _BreedingTab extends StatefulWidget {
+  const _BreedingTab();
+
+  @override
+  State<_BreedingTab> createState() => _BreedingTabState();
+}
+
+class _BreedingTabState extends State<_BreedingTab>
+    with AutomaticKeepAliveClientMixin {
+  late Future<List<LivestockBreedingRow>> _future;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = ApiClient.instance.getLivestockBreedingReport();
+  }
+
+  Future<void> _reload() async {
+    setState(() {
+      _future = ApiClient.instance.getLivestockBreedingReport();
+    });
+    await _future;
+  }
+
+  String _date(String? value) =>
+      value == null ? '' : value.split('-').reversed.join('.');
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return RefreshIndicator(
+      onRefresh: _reload,
+      child: FutureBuilder<List<LivestockBreedingRow>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const SkeletonList();
+          }
+          if (snapshot.hasError) return _ErrorState(snapshot.error!);
+          final rows = snapshot.data ?? [];
+          if (rows.isEmpty) return const _EmptyState();
+          final alive = rows.where((r) => r.diedAt == null && !r.isSold).toList();
+          final summary = [
+            "${alive.length} ta qo'y",
+            "Bo'g'oz: ${alive.where((r) => r.expectedBirthDate != null).length}",
+            "Tug'ish: ${rows.fold<int>(0, (s, r) => s + r.birthCount)}",
+            "Qo'zi: ${rows.fold<int>(0, (s, r) => s + r.lambCount)}",
+          ].join(' · ');
+          final colorScheme = Theme.of(context).colorScheme;
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: rows.length + 1,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Text(summary,
+                    style: const TextStyle(fontWeight: FontWeight.bold));
+              }
+              final r = rows[index - 1];
+              final status = r.diedAt != null
+                  ? 'Nobud · ${_date(r.diedAt)}'
+                  : r.isSold
+                      ? 'Sotilgan'
+                      : r.expectedBirthDate != null
+                          ? "Bo'g'oz · tug'ish ${_date(r.expectedBirthDate)}"
+                          : "Bo'sh";
+              return Opacity(
+                opacity: r.diedAt != null || r.isSold ? 0.55 : 1,
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text.rich(TextSpan(children: [
+                          TextSpan(
+                              text: r.tagNumber,
+                              style: const TextStyle(fontWeight: FontWeight.bold)),
+                          if (r.name.isNotEmpty) TextSpan(text: ' · ${r.name}'),
+                          if (r.isLamb) const TextSpan(text: " · qo'zi"),
+                        ])),
+                        Text('${r.batchName} · $status',
+                            style: TextStyle(
+                                fontSize: 13, color: colorScheme.onSurfaceVariant)),
+                        const SizedBox(height: 6),
+                        Text([
+                          'Qochirilgan: ${r.matingCount}',
+                          "Tug'di: ${r.birthCount}${r.failedCount > 0 ? ' (${r.failedCount} bekor)' : ''}",
+                          "Qo'zi: ${r.lambCount}",
+                          if (r.lastMatingDate != null) 'Oxirgi: ${_date(r.lastMatingDate)}',
+                          if (r.lastRamTag != null) "Qo'chqor: ${r.lastRamTag}",
+                        ].join(' · ')),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _CounterpartyBalancesTab extends StatefulWidget {
   const _CounterpartyBalancesTab();
 
@@ -1669,7 +2196,7 @@ class _CounterpartyBalancesTabState extends State<_CounterpartyBalancesTab>
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const SkeletonList();
           }
           if (snapshot.hasError) return _ErrorState(snapshot.error!);
           final rows = snapshot.data ?? [];
@@ -1790,7 +2317,7 @@ class _ProductStockTabState extends State<_ProductStockTab>
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const SkeletonList();
           }
           if (snapshot.hasError) return _ErrorState(snapshot.error!);
           final lots = snapshot.data ?? [];
@@ -2192,7 +2719,7 @@ class _ProductLedgerTabState extends State<_ProductLedgerTab>
   Widget build(BuildContext context) {
     super.build(context);
     if (_filtersLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const SkeletonList();
     }
     if (_filtersError != null) return _ErrorState(_filtersError!);
     return RefreshIndicator(
@@ -2218,8 +2745,8 @@ class _ProductLedgerTabState extends State<_ProductLedgerTab>
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Padding(
-                    padding: EdgeInsets.only(top: 60),
-                    child: Center(child: CircularProgressIndicator()),
+                    padding: EdgeInsets.only(top: 8),
+                    child: SkeletonList(),
                   );
                 }
                 if (snapshot.hasError) return _ErrorState(snapshot.error!);
@@ -2422,7 +2949,7 @@ class _CashLedgerTabState extends State<_CashLedgerTab>
   Widget build(BuildContext context) {
     super.build(context);
     if (_filtersLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const SkeletonList();
     }
     if (_filtersError != null) return _ErrorState(_filtersError!);
     return RefreshIndicator(
@@ -2448,8 +2975,8 @@ class _CashLedgerTabState extends State<_CashLedgerTab>
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Padding(
-                    padding: EdgeInsets.only(top: 60),
-                    child: Center(child: CircularProgressIndicator()),
+                    padding: EdgeInsets.only(top: 8),
+                    child: SkeletonList(),
                   );
                 }
                 if (snapshot.hasError) return _ErrorState(snapshot.error!);
@@ -2543,4 +3070,27 @@ class _CashLedgerTabState extends State<_CashLedgerTab>
       ],
     );
   }
+}
+
+/// Global search: every report as a destination.
+List<SearchEntry> reportSearchDestinations(UserAccount account) {
+  final entries = <SearchEntry>[];
+  var index = 0;
+  for (final section in _reportSections) {
+    for (final report in section.reports) {
+      entries.add(SearchEntry(
+        title: report.label,
+        subtitle: 'Hisobot · ${report.subtitle}',
+        icon: report.icon,
+        gradient: AppColors.gradientAt(index++),
+        open: (context) => Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text(report.label)),
+            body: report.builder(account),
+          ),
+        )),
+      ));
+    }
+  }
+  return entries;
 }

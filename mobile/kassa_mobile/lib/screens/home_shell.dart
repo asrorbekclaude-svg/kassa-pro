@@ -1,26 +1,26 @@
 import 'package:flutter/material.dart';
 
-import '../api_client.dart';
 import '../models/models.dart';
 import '../theme.dart';
+import '../widgets/effects.dart';
 import '../widgets/modern_bottom_nav.dart';
 import 'dashboard_screen.dart';
 import 'data_screen.dart';
 import 'documents_screen.dart';
-import 'login_screen.dart';
+import 'global_search_screen.dart';
 import 'reports_screen.dart';
 import 'settings_screen.dart';
 
 const _navItems = [
-  NavItemData(icon: Icons.space_dashboard_rounded, label: 'Dashboard'),
+  NavItemData(icon: Icons.space_dashboard_rounded, label: 'Bosh sahifa'),
   NavItemData(icon: Icons.receipt_long_rounded, label: 'Hujjatlar'),
   NavItemData(icon: Icons.inventory_2_rounded, label: "Ma'lumotlar"),
   NavItemData(icon: Icons.insights_rounded, label: 'Hisobotlar'),
-  NavItemData(icon: Icons.tune_rounded, label: 'Sozlamalar'),
 ];
 
-/// Bottom-nav shell holding all five top-level sections, matching the web
-/// app's sidebar (Dashboard, Hujjatlar, Ma'lumotlar, Hisobotlar, Sozlamalar).
+/// Bottom-nav shell: four sections + the center (+) "Yangi hujjat" button.
+/// Sozlamalar (profile, accounts, ko'rinish) opens from the avatar, and the
+/// search icon opens Umumiy qidiruv from any tab.
 class HomeShell extends StatefulWidget {
   final UserAccount account;
   const HomeShell({super.key, required this.account});
@@ -32,13 +32,19 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
 
-  Future<void> _logout() async {
-    await ApiClient.instance.logout();
-    if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
-      (route) => false,
-    );
+  void _openSettings() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: const Text('Sozlamalar')),
+        body: SettingsScreen(account: widget.account),
+      ),
+    ));
+  }
+
+  void _openSearch() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => GlobalSearchScreen(account: widget.account),
+    ));
   }
 
   @override
@@ -48,130 +54,135 @@ class _HomeShellState extends State<HomeShell> {
       DocumentsScreen(account: widget.account),
       const DataScreen(),
       ReportsScreen(account: widget.account),
-      SettingsScreen(account: widget.account),
     ];
-    final titles = [
-      'Dashboard',
-      'Hujjatlar',
-      "Ma'lumotlar",
-      'Hisobotlar',
-      'Sozlamalar'
-    ];
+    final titles = ['Bosh sahifa', 'Hujjatlar', "Ma'lumotlar", 'Hisobotlar'];
 
+    final initial = widget.account.displayName.isNotEmpty
+        ? widget.account.displayName[0].toUpperCase()
+        : '?';
+    final colorScheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: Text(titles[_tabIndex]),
-      ),
-      drawer: _AppDrawer(account: widget.account, onLogout: _logout),
-      body: IndexedStack(index: _tabIndex, children: screens),
-      bottomNavigationBar: ModernBottomNav(
-        currentIndex: _tabIndex,
-        items: _navItems,
-        onTap: (index) => setState(() => _tabIndex = index),
-      ),
-    );
-  }
-}
-
-/// Left-side menu (opened via the AppBar's hamburger icon) holding the
-/// logged-in user's full profile - separate from the bottom nav, which
-/// stays focused on the five top-level sections. "Chiqish" is pinned below
-/// the info list rather than mixed in with it, so it always sits at the
-/// bottom of the drawer regardless of how much profile info there is.
-class _AppDrawer extends StatelessWidget {
-  final UserAccount account;
-  final VoidCallback onLogout;
-  const _AppDrawer({required this.account, required this.onLogout});
-
-  Widget _infoTile(
-      BuildContext context, IconData icon, String label, String value) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return ListTile(
-      dense: true,
-      leading: Icon(icon, color: muted, size: 20),
-      title: Text(label, style: TextStyle(fontSize: 12, color: muted)),
-      subtitle:
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final initial = account.displayName.isNotEmpty
-        ? account.displayName[0].toUpperCase()
-        : '?';
-    // Passiv kassa bu yerda ham ko'rinmasin.
-    final cashRegisterNames = account.cashRegisters
-        .where((r) => !r.isPassive)
-        .map((r) => r.name)
-        .join(', ');
-
-    return Drawer(
-      child: Column(
-        children: [
-          UserAccountsDrawerHeader(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: AppColors.heroGradient,
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-            ),
-            accountName: Text(account.displayName,
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-            accountEmail: null,
-            currentAccountPicture: CircleAvatar(
-              backgroundColor: Colors.white.withValues(alpha: 0.9),
-              child: Text(initial,
-                  style: const TextStyle(
-                      color: AppColors.appBarColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 22)),
+        toolbarHeight: 64,
+        title: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 280),
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                      begin: const Offset(0, 0.35), end: Offset.zero)
+                  .animate(animation),
+              child: child,
             ),
           ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              children: [
-                _infoTile(
-                    context, Icons.badge_outlined, 'Login', account.login),
-                if (account.companyName != null)
-                  _infoTile(context, Icons.apartment_rounded, 'Kompaniya',
-                      account.companyName!),
-                if (account.branchName != null)
-                  _infoTile(context, Icons.storefront_rounded, 'Filial',
-                      account.branchName!),
-                if (account.regionName != null)
-                  _infoTile(
-                      context, Icons.map_rounded, 'Hudud', account.regionName!),
-                if (account.warehouseName != null)
-                  _infoTile(context, Icons.inventory_2_rounded, 'Ombor',
-                      account.warehouseName!),
-                _infoTile(
-                  context,
-                  Icons.point_of_sale_rounded,
-                  'Kassalar',
-                  cashRegisterNames.isEmpty
-                      ? 'Barcha kassalar'
-                      : cashRegisterNames,
+          child: Text(titles[_tabIndex], key: ValueKey(_tabIndex)),
+        ),
+        actions: [
+          Pressable(
+            onTap: _openSearch,
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: glassDecoration(context, radius: 22, shadow: false),
+              child: Icon(Icons.search_rounded,
+                  color: colorScheme.onSurface, size: 24),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Pressable(
+              onTap: _openSettings,
+              child: Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    colors: AppColors.heroGradient,
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.heroGradient.last.withValues(alpha: 0.4),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          SafeArea(
-            top: false,
-            child: ListTile(
-              leading: const Icon(Icons.logout_rounded),
-              title: const Text('Chiqish'),
-              onTap: () {
-                Navigator.of(context).pop();
-                onLogout();
-              },
+                child: Text(initial,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18)),
+              ),
             ),
           ),
         ],
       ),
+      body: _AnimatedTabStack(index: _tabIndex, children: screens),
+      bottomNavigationBar: ModernBottomNav(
+        currentIndex: _tabIndex,
+        items: _navItems,
+        onTap: (index) => setState(() => _tabIndex = index),
+        onCenterTap: () => showNewDocumentSheet(context, widget.account),
+      ),
     );
   }
 }
+
+/// [IndexedStack] (so every tab keeps its state/scroll position) that fades
+/// and nudges the newly selected tab in instead of cutting to it.
+class _AnimatedTabStack extends StatefulWidget {
+  final int index;
+  final List<Widget> children;
+  const _AnimatedTabStack({required this.index, required this.children});
+
+  @override
+  State<_AnimatedTabStack> createState() => _AnimatedTabStackState();
+}
+
+class _AnimatedTabStackState extends State<_AnimatedTabStack>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 340),
+    value: 1,
+  );
+  late final Animation<double> _curve =
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+  int _direction = 1;
+
+  @override
+  void didUpdateWidget(covariant _AnimatedTabStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index != widget.index) {
+      _direction = widget.index > oldWidget.index ? 1 : -1;
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _curve,
+      builder: (context, child) => Opacity(
+        opacity: 0.25 + 0.75 * _curve.value,
+        child: Transform.translate(
+          offset: Offset(28.0 * _direction * (1 - _curve.value), 0),
+          child: child,
+        ),
+      ),
+      child: IndexedStack(index: widget.index, children: widget.children),
+    );
+  }
+}
+

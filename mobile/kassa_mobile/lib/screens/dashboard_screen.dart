@@ -4,6 +4,7 @@ import '../api_client.dart';
 import '../format.dart';
 import '../models/models.dart';
 import '../theme.dart';
+import '../widgets/effects.dart';
 import '../widgets/stat_card.dart';
 
 const _amountFormat = appAmountFormat;
@@ -154,7 +155,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const _DashboardSkeleton();
           }
           if (snapshot.hasError) {
             return ListView(
@@ -168,52 +169,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
             );
           }
           final data = snapshot.data!;
+          final total = data.cashRegisters.fold<double?>(
+            0,
+            (sum, row) {
+              if (sum == null) return null;
+              final value = _toBase(
+                  data.ratesByCurrencyId, row.currentBalance, row.currencyId);
+              return value == null ? null : sum + value;
+            },
+          );
 
           return ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
+            physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics()),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             children: [
-              if (data.birthAlerts.isNotEmpty)
-                _buildBirthAlerts(data.birthAlerts),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text("Kassalar qoldig'i",
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium
-                          ?.copyWith(fontWeight: FontWeight.bold)),
-                  if (data.cashRegisters.isNotEmpty)
-                    Text(
-                      formatBaseAmount(
-                        data.cashRegisters.fold<double?>(
-                          0,
-                          (sum, row) {
-                            if (sum == null) return null;
-                            final value = _toBase(data.ratesByCurrencyId,
-                                row.currentBalance, row.currencyId);
-                            return value == null ? null : sum + value;
-                          },
-                        ),
-                        data.baseCurrencyName,
-                      ),
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Theme.of(context).colorScheme.primary),
-                    ),
-                ],
+              FadeSlideIn(
+                child: _HeroBalanceCard(
+                  total: total,
+                  registerCount: data.cashRegisters.length,
+                  baseCurrencyName: data.baseCurrencyName,
+                ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 18),
+              if (data.birthAlerts.isNotEmpty)
+                FadeSlideIn(child: _buildBirthAlerts(data.birthAlerts)),
               if (data.cashRegisters.isEmpty)
                 const _EmptyState(message: "Hozircha ma'lumot yo'q.")
               else ...[
                 if (data.cashByRegion.isNotEmpty) ...[
-                  _CashByRegionCard(
-                    rows: data.cashByRegion,
-                    ratesByCurrencyId: data.ratesByCurrencyId,
-                    baseCurrencyName: data.baseCurrencyName,
+                  FadeSlideIn(
+                    child: GlassContainer(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                      child: _CashByRegionCard(
+                        rows: data.cashByRegion,
+                        ratesByCurrencyId: data.ratesByCurrencyId,
+                        baseCurrencyName: data.baseCurrencyName,
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 22),
                 ],
                 const _SectionTitle("Kassalar bo'yicha"),
                 const SizedBox(height: 10),
@@ -223,18 +218,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   itemCount: data.cashRegisters.length,
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 1.3,
+                    mainAxisSpacing: 14,
+                    crossAxisSpacing: 14,
+                    childAspectRatio: 1.25,
                   ),
                   itemBuilder: (context, index) {
                     final row = data.cashRegisters[index];
-                    return GradientStatCard(
-                      title: row.name,
-                      amount: _amountFormat.format(row.currentBalance),
-                      subtitle: row.currencyName,
-                      gradient: AppColors.gradientAt(index),
-                      icon: Icons.point_of_sale_rounded,
+                    return FadeSlideIn(
+                      child: Pressable(
+                        onTap: () {},
+                        child: GradientStatCard(
+                          title: row.name,
+                          amountValue: row.currentBalance,
+                          formatAmount: _amountFormat.format,
+                          subtitle: row.currencyName,
+                          gradient: AppColors.gradientAt(index),
+                          icon: Icons.point_of_sale_rounded,
+                        ),
+                      ),
                     );
                   },
                 ),
@@ -243,6 +244,179 @@ class _DashboardScreenState extends State<DashboardScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+/// Top-of-dashboard hero: the company-currency total of all active cash
+/// registers, counting up on load, over the brand gradient with soft light
+/// shapes and a glow.
+class _HeroBalanceCard extends StatelessWidget {
+  final double? total;
+  final int registerCount;
+  final String? baseCurrencyName;
+
+  const _HeroBalanceCard({
+    required this.total,
+    required this.registerCount,
+    required this.baseCurrencyName,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.heroGradient.first.withValues(alpha: 0.45),
+            blurRadius: 30,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF0B4F4A), Color(0xFF0F766E), Color(0xFF10B981)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                right: -50,
+                top: -60,
+                child: _glow(190, const Color(0x5534D399)),
+              ),
+              Positioned(
+                left: -40,
+                bottom: -70,
+                child: _glow(170, const Color(0x3322D3EE)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.25)),
+                          ),
+                          child: const Icon(
+                              Icons.account_balance_wallet_rounded,
+                              color: Colors.white,
+                              size: 18),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          'JAMI QOLDIQ',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: AnimatedAmount(
+                        value: total,
+                        duration: const Duration(milliseconds: 1400),
+                        format: (v) => formatBaseAmount(v, baseCurrencyName),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 34,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.8,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22)),
+                      ),
+                      child: Text(
+                        '$registerCount ta faol kassa',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _glow(double size, Color color) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(colors: [color, color.withValues(alpha: 0)]),
+        ),
+      );
+}
+
+/// Loading placeholder shaped like the real dashboard (hero + 2x2 grid).
+class _DashboardSkeleton extends StatelessWidget {
+  const _DashboardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [
+        Shimmer(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SkeletonBox(height: 170, radius: 28),
+              const SizedBox(height: 22),
+              const SkeletonBox(width: 120, height: 12),
+              const SizedBox(height: 12),
+              for (var r = 0; r < 2; r++)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 14),
+                  child: Row(
+                    children: [
+                      Expanded(child: SkeletonBox(height: 120, radius: 24)),
+                      SizedBox(width: 14),
+                      Expanded(child: SkeletonBox(height: 120, radius: 24)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -342,7 +516,9 @@ class _CashByRegionCard extends StatelessWidget {
                 baseCurrencyName: baseCurrencyName,
               ),
             ),
-          const Divider(height: 12),
+          // Only between branches - a trailing line under the last one just
+          // looked like a stray border inside the glass panel.
+          if (branch != branches.values.last) const Divider(height: 12),
         ],
       ],
     );

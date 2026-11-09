@@ -32,6 +32,12 @@ class _LivestockAnimalFormSheetState extends State<LivestockAnimalFormSheet> {
     super.initState();
     final existing = widget.existing;
     _tagController = TextEditingController(text: existing?.tagNumber ?? '');
+    // Maxsus raqamni dastur beradi, foydalanuvchi xohlasa o'zgartiradi.
+    if (existing == null) {
+      ApiClient.instance.getNextLivestockAnimalTag().then((tag) {
+        if (mounted && _tagController.text.isEmpty) _tagController.text = tag;
+      }).catchError((_) {});
+    }
     _nameController = TextEditingController(text: existing?.name ?? '');
     _breedController = TextEditingController(text: existing?.breed ?? '');
     _colorController = TextEditingController(text: existing?.color ?? '');

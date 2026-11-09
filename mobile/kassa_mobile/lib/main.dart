@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import 'api_client.dart';
+import 'app_settings.dart';
 import 'models/models.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppSettings.load();
   runApp(const KassaMobileApp());
 }
 
@@ -15,14 +18,32 @@ class KassaMobileApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Kassa Pro',
-      debugShowCheckedModeBanner: false,
-      navigatorKey: ApiClient.alice.getNavigatorKey(),
-      theme: buildAppTheme(),
-      darkTheme: buildAppTheme(dark: true),
-      themeMode: ThemeMode.system,
-      home: const _SessionGate(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: AppSettings.themeMode,
+      builder: (context, themeMode, _) => MaterialApp(
+        title: 'Kassa Pro',
+        debugShowCheckedModeBanner: false,
+        navigatorKey: ApiClient.alice.getNavigatorKey(),
+        theme: buildAppTheme(),
+        darkTheme: buildAppTheme(dark: true),
+        themeMode: themeMode,
+        // "Katta shrift" - scales on top of the phone's own font size.
+        builder: (context, child) => ValueListenableBuilder<bool>(
+          valueListenable: AppSettings.largeText,
+          builder: (context, large, _) {
+            if (!large) return child!;
+            final base = MediaQuery.textScalerOf(context).scale(1);
+            return MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(
+                    base * AppSettings.largeTextScale),
+              ),
+              child: child!,
+            );
+          },
+        ),
+        home: const _SessionGate(),
+      ),
     );
   }
 }

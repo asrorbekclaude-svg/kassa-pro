@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 import '../api_client.dart';
 import '../format.dart';
 import '../models/models.dart';
+import '../search.dart';
 import '../theme.dart';
+import '../widgets/effects.dart';
 import '../widgets/app_bottom_sheet.dart';
 import '../widgets/cargo_trip_expense_form_sheet.dart';
 import '../widgets/cargo_trip_form_sheet.dart';
@@ -14,10 +16,12 @@ import '../widgets/fixed_asset_purchase_form_sheet.dart';
 import '../widgets/goods_receipt_form_sheet.dart';
 import '../widgets/investor_offset_form_sheet.dart';
 import '../widgets/investor_opening_balance_form_sheet.dart';
-import '../widgets/livestock_batch_form_sheet.dart';
+import '../widgets/livestock_birth_form_sheet.dart';
 import '../widgets/livestock_expense_form_sheet.dart';
 import '../widgets/livestock_grazing_log_form_sheet.dart';
+import '../widgets/livestock_mating_form_sheet.dart';
 import '../widgets/livestock_product_expense_form_sheet.dart';
+import '../widgets/livestock_receipt_form_sheet.dart';
 import '../widgets/livestock_sale_form_sheet.dart';
 import '../widgets/opening_form_sheet.dart';
 import '../widgets/profit_distribution_form_sheet.dart';
@@ -44,9 +48,11 @@ enum _DocType {
   fixedAssetPurchase,
   goodsReceipt,
   sale,
-  livestockBatch,
+  livestockReceipt,
   livestockExpense,
   livestockProductExpense,
+  livestockMating,
+  livestockBirth,
   livestockSale,
   livestockGrazing,
   cargoTrip,
@@ -90,12 +96,14 @@ const _tabMeta = {
   ),
   _DocType.goodsReceipt: ('Mahsulot kirimi', Icons.inventory_2_rounded),
   _DocType.sale: ('Savdo', Icons.point_of_sale_rounded),
-  _DocType.livestockBatch: ('Partiya', Icons.pets_rounded),
+  _DocType.livestockReceipt: ('Hayvon kirimi', Icons.pets_rounded),
   _DocType.livestockExpense: ('Partiya xarajati', Icons.request_quote_rounded),
   _DocType.livestockProductExpense: (
     'Partiyaga mahsulot xarajati',
     Icons.shopping_bag_rounded
   ),
+  _DocType.livestockMating: ('Qochirish', Icons.favorite_border_rounded),
+  _DocType.livestockBirth: ("Tug'ish", Icons.child_friendly_rounded),
   _DocType.livestockSale: ('Partiya sotuvi', Icons.sell_rounded),
   _DocType.livestockGrazing: ('Kunlik boquv', Icons.grass_rounded),
   _DocType.cargoTrip: ('Reys', Icons.local_shipping_rounded),
@@ -121,10 +129,12 @@ const _docTypeDescriptions = {
   _DocType.fixedAssetPurchase: 'Asosiy vositani sotib olish',
   _DocType.goodsReceipt: 'Yetkazib beruvchidan mahsulot kirimi',
   _DocType.sale: 'Ombordan mahsulot sotuvi',
-  _DocType.livestockBatch: 'Chorvachilik partiyasi',
+  _DocType.livestockReceipt: 'Partiyaga hayvon kirimi, har biri o\'z narxi bilan',
   _DocType.livestockExpense: 'Partiyalarga taqsimlangan xarajat',
   _DocType.livestockProductExpense:
       'Partiyalarga taqsimlangan mahsulot xarajati',
+  _DocType.livestockMating: "Qo'ylarni qo'chqorga qo'yish",
+  _DocType.livestockBirth: "Qo'zilar tug'ilishi",
   _DocType.livestockSale: 'Partiyadan hayvon sotuvi',
   _DocType.livestockGrazing: "Yaylov partiyasining kunlik boquv yozuvi",
   _DocType.cargoTrip: "Moshinada yuk tashib tushgan pul",
@@ -150,9 +160,11 @@ const _docTypeGroups = <String, List<_DocType>>{
   'Asosiy vositalar': [_DocType.fixedAssetPurchase],
   'Ombor': [_DocType.goodsReceipt, _DocType.sale],
   'Chorvachilik': [
-    _DocType.livestockBatch,
+    _DocType.livestockReceipt,
     _DocType.livestockExpense,
     _DocType.livestockProductExpense,
+    _DocType.livestockMating,
+    _DocType.livestockBirth,
     _DocType.livestockSale,
     _DocType.livestockGrazing,
   ],
@@ -186,109 +198,44 @@ class DocumentsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final entries = _docTypeGroups.entries.toList();
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: entries.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
-      itemBuilder: (context, groupIndex) {
-        final entry = entries[groupIndex];
-        final gradient = AppColors.gradientAt(groupIndex);
-        return _DocTypeGroupTile(
-          title: entry.key,
-          gradient: gradient,
-          onTap: () {
-            // A group with a single type (e.g. Asosiy vositalar) opens
-            // straight to that type's list - an intermediate screen with
-            // only one tile to tap would just be an extra step.
-            if (entry.value.length == 1) {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => _DocTypeDetailScreen(
-                      docType: entry.value.first, account: account),
-                ),
-              );
-              return;
-            }
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => _DocTypeGroupScreen(
-                    title: entry.key, types: entry.value, account: account),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
-/// Level 1: a flat row list of tappable groups (same row shape as
-/// [_DocTypeListTile]) instead of a grid of square category tiles. Tapping a
-/// group pushes [_DocTypeGroupScreen], which lists that group's document
-/// types.
-class _DocTypeGroupTile extends StatelessWidget {
-  final String title;
-  final List<Color> gradient;
-  final VoidCallback onTap;
-
-  const _DocTypeGroupTile(
-      {required this.title, required this.gradient, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: gradient.last.withValues(alpha: 0.16),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: Material(
-          color: colorScheme.surface,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: gradient,
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(15),
+    return ListView(
+      physics:
+          const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [
+        GlassGroup(
+          children: [
+            for (var i = 0; i < entries.length; i++)
+              GroupRow(
+                icon: _docTypeGroupIcons[entries[i].key] ??
+                    Icons.folder_rounded,
+                gradient: AppColors.gradientAt(i),
+                title: entries[i].key,
+                // Which document types live inside - so the right group is
+                // obvious without opening each one.
+                subtitle:
+                    entries[i].value.map((t) => _tabMeta[t]!.$1).join(', '),
+                onTap: () {
+                  final entry = entries[i];
+                  // A group with a single type (e.g. Asosiy vositalar) opens
+                  // straight to that type's list - an intermediate screen
+                  // with only one row to tap would just be an extra step.
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => entry.value.length == 1
+                          ? _DocTypeDetailScreen(
+                              docType: entry.value.first, account: account)
+                          : _DocTypeGroupScreen(
+                              title: entry.key,
+                              types: entry.value,
+                              account: account),
                     ),
-                    child: Icon(
-                        _docTypeGroupIcons[title] ?? Icons.folder_rounded,
-                        color: Colors.white,
-                        size: 22),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(title,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 15.5)),
-                  ),
-                  Icon(Icons.chevron_right_rounded,
-                      color:
-                          colorScheme.onSurfaceVariant.withValues(alpha: 0.5)),
-                ],
+                  );
+                },
               ),
-            ),
-          ),
+          ],
         ),
-      ),
+      ],
     );
   }
 }
@@ -309,23 +256,13 @@ class _DocTypeGroupScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
-      body: ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: types.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
-        itemBuilder: (context, index) {
-          final type = types[index];
-          return _DocTypeListTile(
-            type: type,
-            gradient: AppColors.gradientAt(index),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) =>
-                    _DocTypeDetailScreen(docType: type, account: account),
-              ),
-            ),
-          );
-        },
+      body: ListView(
+        physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics()),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        children: [
+          _DocTypeRows(types: types, account: account),
+        ],
       ),
     );
   }
@@ -352,98 +289,41 @@ class OpeningBalanceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: _types.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
-        final type = _types[index];
-        return _DocTypeListTile(
-          type: type,
-          gradient: AppColors.gradientAt(index),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) =>
-                  _DocTypeDetailScreen(docType: type, account: account),
-            ),
-          ),
-        );
-      },
+    return ListView(
+      physics:
+          const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [
+        _DocTypeRows(types: _types, account: account),
+      ],
     );
   }
 }
 
-class _DocTypeListTile extends StatelessWidget {
-  final _DocType type;
-  final List<Color> gradient;
-  final VoidCallback onTap;
-
-  const _DocTypeListTile(
-      {required this.type, required this.gradient, required this.onTap});
+/// One glass panel listing several document types (title + description).
+class _DocTypeRows extends StatelessWidget {
+  final List<_DocType> types;
+  final UserAccount account;
+  const _DocTypeRows({required this.types, required this.account});
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: gradient.last.withValues(alpha: 0.16),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: Material(
-          color: colorScheme.surface,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: gradient,
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(15),
-                    ),
-                    child:
-                        Icon(_tabMeta[type]!.$2, color: Colors.white, size: 22),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(_tabMeta[type]!.$1,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 15.5)),
-                        const SizedBox(height: 3),
-                        Text(_docTypeDescriptions[type]!,
-                            style: TextStyle(
-                                fontSize: 12.5,
-                                color: colorScheme.onSurfaceVariant)),
-                      ],
-                    ),
-                  ),
-                  Icon(Icons.chevron_right_rounded,
-                      color:
-                          colorScheme.onSurfaceVariant.withValues(alpha: 0.5)),
-                ],
+    return GlassGroup(
+      children: [
+        for (var i = 0; i < types.length; i++)
+          GroupRow(
+            icon: _tabMeta[types[i]]!.$2,
+            gradient: AppColors.gradientAt(i),
+            title: _tabMeta[types[i]]!.$1,
+            subtitle: _docTypeDescriptions[types[i]],
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) =>
+                    _DocTypeDetailScreen(docType: types[i], account: account),
               ),
             ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }
@@ -454,7 +334,19 @@ class _DocTypeListTile extends StatelessWidget {
 class _DocTypeDetailScreen extends StatefulWidget {
   final _DocType docType;
   final UserAccount account;
-  const _DocTypeDetailScreen({required this.docType, required this.account});
+
+  /// Opened from the (+) "Yangi hujjat" sheet - show the add form at once.
+  final bool openFormOnStart;
+
+  /// Opened from the global search - prefill the list's search box.
+  final String? initialQuery;
+
+  const _DocTypeDetailScreen({
+    required this.docType,
+    required this.account,
+    this.openFormOnStart = false,
+    this.initialQuery,
+  });
 
   @override
   State<_DocTypeDetailScreen> createState() => _DocTypeDetailScreenState();
@@ -490,9 +382,18 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
   void initState() {
     super.initState();
     _future = _load();
+    if (widget.initialQuery != null) {
+      _searchController.text = widget.initialQuery!;
+      _query = widget.initialQuery!.trim().toLowerCase();
+    }
     _searchController.addListener(() {
       setState(() => _query = _searchController.text.trim().toLowerCase());
     });
+    if (widget.openFormOnStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openForm();
+      });
+    }
   }
 
   @override
@@ -537,12 +438,16 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
         return ApiClient.instance.getGoodsReceipts();
       case _DocType.sale:
         return ApiClient.instance.getSales();
-      case _DocType.livestockBatch:
-        return ApiClient.instance.getLivestockBatches();
+      case _DocType.livestockReceipt:
+        return ApiClient.instance.getLivestockReceipts();
       case _DocType.livestockExpense:
         return ApiClient.instance.getLivestockExpenses();
       case _DocType.livestockProductExpense:
         return ApiClient.instance.getLivestockProductExpenses();
+      case _DocType.livestockMating:
+        return ApiClient.instance.getAllLivestockMatings();
+      case _DocType.livestockBirth:
+        return ApiClient.instance.getAllLivestockMatings(status: 'born');
       case _DocType.livestockSale:
         return ApiClient.instance.getLivestockSales();
       case _DocType.livestockGrazing:
@@ -657,11 +562,8 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
           account: widget.account,
         );
         break;
-      case _DocType.livestockBatch:
-        sheet = LivestockBatchFormSheet(
-          existing: existing as LivestockBatch?,
-          defaultRegionId: widget.account.regionId,
-        );
+      case _DocType.livestockReceipt:
+        sheet = LivestockReceiptFormSheet(existing: existing as LivestockReceipt?);
         break;
       case _DocType.livestockExpense:
         sheet = LivestockExpenseFormSheet(
@@ -674,6 +576,12 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
           defaultRegionId: widget.account.regionId,
           existing: existing as LivestockProductExpense?,
         );
+        break;
+      case _DocType.livestockMating:
+        sheet = const LivestockMatingFormSheet();
+        break;
+      case _DocType.livestockBirth:
+        sheet = const LivestockBirthFormSheet();
         break;
       case _DocType.livestockSale:
         sheet = LivestockSaleFormSheet(
@@ -706,6 +614,12 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     String confirmMessage;
     if (item is LivestockGrazingLog) {
       confirmMessage = "Ushbu kunlik boquv yozuvi o'chirilsinmi?";
+    } else if (item is LivestockMating) {
+      confirmMessage = _docType == _DocType.livestockBirth
+          ? "${item.eweTag} tug'ishi bekor qilinsinmi? ${item.lambs.length} ta qo'zi o'chiriladi, onaning narxi tiklanadi."
+          : item.status == 'born'
+              ? "${item.eweTag} qochirish yozuvi o'chirilsinmi? Tug'ish ham bekor bo'ladi, qo'zilar o'chiriladi."
+              : "${item.eweTag} qochirish yozuvi o'chirilsinmi?";
     } else {
       final double amount = item is CashTransaction
           ? item.amount
@@ -731,8 +645,8 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
                                       ? item.totalAmount
                                       : item is Sale
                                           ? item.totalAmount
-                                          : item is LivestockBatch
-                                              ? item.purchaseAmount
+                                          : item is LivestockReceipt
+                                              ? item.totalAmount
                                               : item is LivestockExpense
                                                   ? item.totalAmount
                                                   : item
@@ -791,8 +705,8 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
         await ApiClient.instance.deleteGoodsReceipt(item.id);
       } else if (item is Sale) {
         await ApiClient.instance.deleteSale(item.id);
-      } else if (item is LivestockBatch) {
-        await ApiClient.instance.deleteLivestockBatch(item.id);
+      } else if (item is LivestockReceipt) {
+        await ApiClient.instance.deleteLivestockReceipt(item.id);
       } else if (item is LivestockExpense) {
         await ApiClient.instance.deleteLivestockExpense(item.id);
       } else if (item is LivestockProductExpense) {
@@ -801,6 +715,12 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
         await ApiClient.instance.deleteLivestockSale(item.id);
       } else if (item is LivestockGrazingLog) {
         await ApiClient.instance.deleteLivestockGrazingLog(item.id);
+      } else if (item is LivestockMating) {
+        if (_docType == _DocType.livestockBirth) {
+          await ApiClient.instance.undoLivestockBirth(item.id);
+        } else {
+          await ApiClient.instance.deleteLivestockMating(item.id);
+        }
       } else if (item is CargoTrip) {
         await ApiClient.instance.deleteCargoTrip(item.id);
       } else if (item is CargoTripExpense) {
@@ -919,14 +839,15 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
         item.warehouseName,
         item.invoiceNumber?.toString(),
       ]);
-    } else if (item is LivestockBatch) {
+    } else if (item is LivestockReceipt) {
       haystack.addAll([
-        item.animalName,
+        item.batchName,
         item.supplierName,
         item.regionName,
         item.warehouseName,
         item.note,
         item.invoiceNumber?.toString(),
+        ...item.lines.map((l) => l.tagNumber),
       ]);
     } else if (item is LivestockExpense) {
       haystack.addAll([
@@ -1037,9 +958,13 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     required VoidCallback onTap,
     required VoidCallback onEdit,
     required VoidCallback onDelete,
+    int titleMaxLines = 1,
+    int subtitleMaxLines = 1,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Dismissible(
+    return FadeSlideIn(
+      offsetY: 14,
+      child: Dismissible(
       key: key,
       direction: DismissDirection.horizontal,
       confirmDismiss: (direction) async {
@@ -1066,7 +991,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
           onTap: onTap,
           onDoubleTap: onEdit,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+            padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 4),
             child: Row(
               children: [
                 Container(
@@ -1083,14 +1008,14 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(title,
-                          maxLines: 1,
+                          maxLines: titleMaxLines,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                               fontWeight: FontWeight.w600, fontSize: 14.5)),
                       if (subtitle != null && subtitle.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(subtitle,
-                            maxLines: 1,
+                            maxLines: subtitleMaxLines,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                                 fontSize: 12,
@@ -1109,6 +1034,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -1448,24 +1374,25 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     );
   }
 
-  Widget _buildLivestockBatchTile(LivestockBatch b) {
+  Widget _buildLivestockReceiptTile(LivestockReceipt r) {
     final color = AppColors.gradientAt(0).first;
     final subtitle = [
-      if (b.invoiceNumber != null) '№${b.invoiceNumber}',
-      b.regionName,
-      '${b.remainingHeadCount}/${b.headCount} bosh',
+      if (r.invoiceNumber != null) '№${r.invoiceNumber}',
+      r.supplierName,
+      '${r.headCount} bosh',
+      if (r.legacyHeadCount > 0) 'eski partiya',
     ].where((c) => c.isNotEmpty).join(' · ');
 
     return _buildCompactRow(
-      key: ValueKey('lb-${b.id}'),
+      key: ValueKey('lr-${r.id}'),
       icon: Icons.pets_rounded,
       color: color,
-      title: b.animalName,
+      title: r.batchName,
       subtitle: subtitle,
-      amountText: '${_amountFormat.format(b.purchaseAmount)} ${b.currencyName}',
-      onTap: () => _showDetail(b),
-      onEdit: () => _openForm(existing: b),
-      onDelete: () => _delete(b),
+      amountText: '${_amountFormat.format(r.totalAmount)} ${r.currencyName}',
+      onTap: () => _showDetail(r),
+      onEdit: () => _openForm(existing: r),
+      onDelete: () => _delete(r),
     );
   }
 
@@ -1481,7 +1408,9 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
       key: ValueKey('le-${e.id}'),
       icon: Icons.request_quote_rounded,
       color: color,
-      title: e.expenseTypeName,
+      title: e.expenseNameName == null || e.expenseNameName!.isEmpty
+          ? e.expenseTypeName
+          : '${e.expenseTypeName} · ${e.expenseNameName}',
       subtitle: subtitle,
       amountText: _amountFormat.format(e.totalAmount),
       onTap: () => _showDetail(e),
@@ -1577,6 +1506,81 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
       onTap: () => _showDetail(s),
       onEdit: () => _showNoEditMessage(),
       onDelete: () => _delete(s),
+    );
+  }
+
+  String _isoDate(String? value) =>
+      value == null ? '' : value.split('-').reversed.join('.');
+
+  /// Bo'g'oz qo'yni o'ngga surish - "bo'g'oz bo'lmadi" (tahrirlash yo'q).
+  Future<void> _failMating(LivestockMating m) async {
+    if (m.status != 'pregnant') {
+      _showNoEditMessage();
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text("${m.eweTag} bo'g'oz bo'lmadimi?"),
+        content: const Text("Yozuv \"Bekor qilingan\" bo'ladi va ogohlantirishdan chiqadi."),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Yo\'q')),
+          FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Ha')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ApiClient.instance.failLivestockMating(m.id);
+      _reload();
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
+
+  Widget _buildLivestockMatingTile(LivestockMating m) {
+    const statusLabels = {
+      'pregnant': "Bo'g'oz",
+      'born': "Tug'di",
+      'failed': 'Bekor qilingan',
+    };
+    final isBirth = _docType == _DocType.livestockBirth;
+    final subtitle = isBirth
+        ? [
+            m.batchName,
+            "Tug'ilgan: ${_isoDate(m.birthDate)}",
+            m.lambs.map((l) => l.tagNumber).join(', '),
+          ].where((c) => c.isNotEmpty).join(' · ')
+        : [
+            [
+              "Qo'chqor ${m.ramTag ?? '—'}",
+              m.batchName,
+            ].where((c) => c.isNotEmpty).join(' · '),
+            "${_isoDate(m.matingDate)} → ${m.status == 'born' ? "tug'di ${_isoDate(m.birthDate)}" : "tug'ish ${_isoDate(m.expectedBirthDate)}"}",
+          ].join('\n');
+    return _buildCompactRow(
+      key: ValueKey('lm-${_docType.name}-${m.id}'),
+      icon: isBirth ? Icons.child_friendly_rounded : Icons.favorite_border_rounded,
+      color: AppColors.gradientAt(isBirth ? 2 : 3).first,
+      title: isBirth
+          ? '${m.eweTag} ${m.eweName} ← ${m.ramTag ?? '—'}'
+          : '${m.eweTag} ${m.eweName}',
+      subtitle: subtitle,
+      titleMaxLines: 2,
+      subtitleMaxLines: 2,
+      amountText: isBirth
+          ? "${m.lambs.length} qo'zi"
+          : statusLabels[m.status] ?? m.status,
+      onTap: () => _showDetail(m),
+      onEdit: () => isBirth ? _showNoEditMessage() : _failMating(m),
+      onDelete: () => _delete(m),
     );
   }
 
@@ -1877,23 +1881,28 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
               '${_formatQuantity(line.quantity)} × ${_amountFormat.format(line.salePrice)} = ${_amountFormat.format(line.saleAmount)}'),
         if (s.note != null && s.note!.isNotEmpty) MapEntry('Izoh', s.note!),
       ];
-    } else if (item is LivestockBatch) {
-      final b = item;
+    } else if (item is LivestockReceipt) {
+      final r = item;
       color = AppColors.gradientAt(0).first;
       gradient = AppColors.gradientAt(0);
       icon = Icons.pets_rounded;
       amountText =
-          '${_amountFormat.format(b.purchaseAmount)} ${b.currencyName}';
+          '${_amountFormat.format(r.totalAmount)} ${r.currencyName}';
       rows = [
-        MapEntry('Sana', _dateFormat.format(b.transactionDate)),
-        MapEntry('Hudud', b.regionName),
-        MapEntry('Ombor', b.warehouseName),
-        MapEntry('Yuk beruvchi', b.supplierName),
-        MapEntry('Partiya turi', b.batchType),
-        MapEntry('Bosh soni', '${b.remainingHeadCount}/${b.headCount}'),
-        MapEntry('Bosh narxi', _amountFormat.format(b.purchasePrice)),
-        if (b.invoiceNumber != null) MapEntry('Faktura', '№${b.invoiceNumber}'),
-        if (b.note != null && b.note!.isNotEmpty) MapEntry('Izoh', b.note!),
+        MapEntry('Sana', _dateFormat.format(r.transactionDate)),
+        MapEntry('Partiya', r.batchName),
+        MapEntry('Ombor', r.warehouseName),
+        MapEntry('Yuk beruvchi', r.supplierName),
+        MapEntry('Bosh soni', '${r.headCount}'),
+        for (final line in r.lines)
+          MapEntry(
+              [line.tagNumber, line.name].where((p) => p.isNotEmpty).join(' · '),
+              '${_amountFormat.format(line.price)}${line.sold ? ' · sotilgan' : ''}'),
+        if (r.legacyHeadCount > 0)
+          MapEntry('Eski partiyadan raqamsiz',
+              '${r.legacyHeadCount} bosh · ${_amountFormat.format(r.legacyAmount)}'),
+        if (r.invoiceNumber != null) MapEntry('Faktura', '№${r.invoiceNumber}'),
+        if (r.note != null && r.note!.isNotEmpty) MapEntry('Izoh', r.note!),
       ];
     } else if (item is LivestockExpense) {
       final e = item;
@@ -1905,6 +1914,8 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
         MapEntry('Sana', _dateFormat.format(e.transactionDate)),
         MapEntry('Hudud', e.regionName),
         MapEntry('Xarajat turi', e.expenseTypeName),
+        if (e.expenseNameName != null && e.expenseNameName!.isNotEmpty)
+          MapEntry('Xarajat nomi', e.expenseNameName!),
         MapEntry('Taqsimlash', e.splitMethod),
         MapEntry('Partiyalar soni', '${e.allocations.length}'),
         if (e.invoiceNumber != null) MapEntry('Faktura', '№${e.invoiceNumber}'),
@@ -1926,6 +1937,22 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
         MapEntry('Partiyalar soni', '${e.allocations.length}'),
         if (e.invoiceNumber != null) MapEntry('Faktura', '№${e.invoiceNumber}'),
         if (e.note != null && e.note!.isNotEmpty) MapEntry('Izoh', e.note!),
+      ];
+    } else if (item is LivestockMating) {
+      final m = item;
+      color = AppColors.gradientAt(3).first;
+      gradient = AppColors.gradientAt(3);
+      icon = Icons.favorite_border_rounded;
+      amountText = '${m.eweTag} ${m.eweName}';
+      rows = [
+        MapEntry('Partiya', m.batchName),
+        MapEntry("Qo'chqor", m.ramTag ?? '—'),
+        MapEntry("Qo'yilgan", _isoDate(m.matingDate)),
+        MapEntry("Taxminiy tug'ish", _isoDate(m.expectedBirthDate)),
+        if (m.birthDate != null) MapEntry("Tug'ilgan", _isoDate(m.birthDate)),
+        for (final l in m.lambs)
+          MapEntry(l.tagNumber,
+              "${l.sex == 'qochqor' ? "Qo'chqor" : "Qo'y"}${l.birthWeight != null ? ' · ${l.birthWeight} kg' : ''}${l.diedAt != null ? ' · nobud' : ''}"),
       ];
     } else if (item is LivestockGrazingLog) {
       final g = item;
@@ -2101,13 +2128,17 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
                           fontSize: 11,
                           fontWeight: FontWeight.w600)),
                   const SizedBox(height: 2),
-                  Text(value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold)),
+                  // Long sums shrink to fit instead of being cut to "...".
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(value,
+                        maxLines: 1,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold)),
+                  ),
                 ],
               ),
             ),
@@ -2320,18 +2351,18 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
               icon: Icons.trending_up_rounded,
               gradient: AppColors.gradientAt(1)),
         ]);
-      case _DocType.livestockBatch:
-        final batches = rows.cast<LivestockBatch>();
-        final heads = batches.fold<int>(0, (s, b) => s + b.remainingHeadCount);
+      case _DocType.livestockReceipt:
+        final receipts = rows.cast<LivestockReceipt>();
+        final heads = receipts.fold<int>(0, (s, r) => s + r.headCount);
         return Row(children: [
           _summaryStat(
-              label: 'Partiyalar',
-              value: '${batches.length} ta',
+              label: 'Kirimlar',
+              value: '${receipts.length} ta',
               icon: Icons.pets_rounded,
               gradient: AppColors.gradientAt(0)),
           const SizedBox(width: 10),
           _summaryStat(
-              label: 'Qolgan bosh',
+              label: 'Kirim qilingan bosh',
               value: '$heads ta',
               icon: Icons.numbers_rounded,
               gradient: AppColors.gradientAt(1)),
@@ -2366,6 +2397,27 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
               label: 'Hujjatlar',
               value: '${expenses.length} ta',
               icon: Icons.description_rounded,
+              gradient: AppColors.gradientAt(3)),
+        ]);
+      case _DocType.livestockMating:
+      case _DocType.livestockBirth:
+        final matings = rows.cast<LivestockMating>();
+        final isBirth = _docType == _DocType.livestockBirth;
+        return Row(children: [
+          _summaryStat(
+              label: isBirth ? "Tug'ishlar" : 'Qochirilgan',
+              value: '${matings.length} ta',
+              icon: isBirth
+                  ? Icons.child_friendly_rounded
+                  : Icons.favorite_border_rounded,
+              gradient: AppColors.gradientAt(2)),
+          const SizedBox(width: 10),
+          _summaryStat(
+              label: isBirth ? "Qo'zilar" : "Bo'g'oz",
+              value: isBirth
+                  ? '${matings.fold<int>(0, (s, m) => s + m.lambs.length)} ta'
+                  : '${matings.where((m) => m.status == 'pregnant').length} ta',
+              icon: Icons.pets_rounded,
               gradient: AppColors.gradientAt(3)),
         ]);
       case _DocType.livestockSale:
@@ -2485,12 +2537,16 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
         return Icons.inventory_2_rounded;
       case _DocType.sale:
         return Icons.point_of_sale_rounded;
-      case _DocType.livestockBatch:
+      case _DocType.livestockReceipt:
         return Icons.pets_rounded;
       case _DocType.livestockExpense:
         return Icons.request_quote_rounded;
       case _DocType.livestockProductExpense:
         return Icons.shopping_bag_rounded;
+      case _DocType.livestockMating:
+        return Icons.favorite_border_rounded;
+      case _DocType.livestockBirth:
+        return Icons.child_friendly_rounded;
       case _DocType.livestockSale:
         return Icons.sell_rounded;
       case _DocType.livestockGrazing:
@@ -2537,12 +2593,16 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
         return "Hozircha mahsulot kirimi yo'q.";
       case _DocType.sale:
         return "Hozircha savdo hujjatlari yo'q.";
-      case _DocType.livestockBatch:
-        return "Hozircha partiyalar yo'q.";
+      case _DocType.livestockReceipt:
+        return "Hozircha hayvon kirimi yo'q.";
       case _DocType.livestockExpense:
         return "Hozircha partiya xarajatlari yo'q.";
       case _DocType.livestockProductExpense:
         return "Hozircha partiyaga mahsulot xarajatlari yo'q.";
+      case _DocType.livestockMating:
+        return "Hozircha qochirish yozuvlari yo'q.";
+      case _DocType.livestockBirth:
+        return "Hozircha tug'ish yozuvlari yo'q.";
       case _DocType.livestockSale:
         return "Hozircha partiya sotuvlari yo'q.";
       case _DocType.livestockGrazing:
@@ -2597,7 +2657,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.opening) {
       final list = filtered.cast<CounterpartyDebt>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: list.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) => _buildDebtTile(list[index]),
@@ -2607,7 +2667,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.cashOpeningBalance) {
       final list = filtered.cast<CashOpeningBalance>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: list.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) => _buildBalanceTile(list[index]),
@@ -2617,7 +2677,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.cashConversion) {
       final list = filtered.cast<CashConversion>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: list.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) => _buildCashConversionTile(list[index]),
@@ -2627,7 +2687,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.regionTransfer) {
       final list = filtered.cast<RegionTransfer>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: list.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) => _buildRegionTransferTile(list[index]),
@@ -2637,7 +2697,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.profitDistribution) {
       final list = filtered.cast<ProfitDistribution>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: list.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) =>
@@ -2648,7 +2708,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.investorOffset) {
       final list = filtered.cast<InvestorOffset>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: list.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) => _buildInvestorOffsetTile(list[index]),
@@ -2658,7 +2718,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.investorOpeningBalance) {
       final list = filtered.cast<InvestorOpeningBalance>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: list.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) =>
@@ -2669,7 +2729,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.fixedAssetOpeningBalance) {
       final list = filtered.cast<FixedAssetOpeningBalance>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: list.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) =>
@@ -2680,7 +2740,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.fixedAssetPurchase) {
       final list = filtered.cast<FixedAssetPurchase>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: list.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) =>
@@ -2691,7 +2751,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.goodsReceipt) {
       final receipts = filtered.cast<GoodsReceipt>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: receipts.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) =>
@@ -2702,28 +2762,28 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.sale) {
       final sales = filtered.cast<Sale>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: sales.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) => _buildSaleTile(sales[index]),
       );
     }
 
-    if (_docType == _DocType.livestockBatch) {
-      final batches = filtered.cast<LivestockBatch>();
+    if (_docType == _DocType.livestockReceipt) {
+      final receipts = filtered.cast<LivestockReceipt>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-        itemCount: batches.length,
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+        itemCount: receipts.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) =>
-            _buildLivestockBatchTile(batches[index]),
+            _buildLivestockReceiptTile(receipts[index]),
       );
     }
 
     if (_docType == _DocType.livestockExpense) {
       final expenses = filtered.cast<LivestockExpense>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: expenses.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) =>
@@ -2734,7 +2794,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.livestockProductExpense) {
       final expenses = filtered.cast<LivestockProductExpense>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: expenses.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) =>
@@ -2745,17 +2805,29 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.livestockSale) {
       final sales = filtered.cast<LivestockSale>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: sales.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) => _buildLivestockSaleTile(sales[index]),
       );
     }
 
+    if (_docType == _DocType.livestockMating ||
+        _docType == _DocType.livestockBirth) {
+      final matings = filtered.cast<LivestockMating>();
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+        itemCount: matings.length,
+        separatorBuilder: (_, __) => _rowDivider(),
+        itemBuilder: (context, index) =>
+            _buildLivestockMatingTile(matings[index]),
+      );
+    }
+
     if (_docType == _DocType.livestockGrazing) {
       final logs = filtered.cast<LivestockGrazingLog>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: logs.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) =>
@@ -2766,7 +2838,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.cargoTrip) {
       final trips = filtered.cast<CargoTrip>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: trips.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) => _buildCargoTripTile(trips[index]),
@@ -2776,7 +2848,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
     if (_docType == _DocType.cargoTripExpense) {
       final expenses = filtered.cast<CargoTripExpense>();
       return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         itemCount: expenses.length,
         separatorBuilder: (_, __) => _rowDivider(),
         itemBuilder: (context, index) =>
@@ -2786,7 +2858,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
 
     final grouped = _groupByDate(filtered.cast<CashTransaction>());
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
       children: [
         for (final group in grouped) ...[
           _sectionHeader(
@@ -2815,7 +2887,7 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
           future: _future,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
+              return const SkeletonList();
             }
             if (snapshot.hasError) {
               return ListView(
@@ -2845,53 +2917,245 @@ class _DocTypeDetailScreenState extends State<_DocTypeDetailScreen> {
           },
         ),
       ),
-      floatingActionButton: _GradientFab(onPressed: () => _openForm()),
+      floatingActionButton: GradientFab(onPressed: () => _openForm()),
     );
   }
 }
 
-/// Brand-gradient FAB (matches the login screen / active-tab accent) instead
-/// of the default single-color [FloatingActionButton.extended].
-class _GradientFab extends StatelessWidget {
-  final VoidCallback onPressed;
-  const _GradientFab({required this.onPressed});
 
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(30),
-        onTap: onPressed,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-                colors: AppColors.heroGradient,
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight),
-            borderRadius: BorderRadius.circular(30),
-            boxShadow: [
-              BoxShadow(
-                  color: AppColors.heroGradient.last.withValues(alpha: 0.4),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6)),
-            ],
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.add_rounded, color: Colors.white),
-              SizedBox(width: 8),
-              Text("Qo'shish",
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15)),
-            ],
-          ),
-        ),
+// ---------------------------------------------------------------------------
+// Public entry points: (+) "Yangi hujjat" sheet and global search sources.
+// They live here because _DocType and _DocTypeDetailScreen are private.
+// ---------------------------------------------------------------------------
+
+void _openDocType(BuildContext context, _DocType type, UserAccount account,
+    {bool openForm = false, String? query}) {
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => _DocTypeDetailScreen(
+        docType: type,
+        account: account,
+        openFormOnStart: openForm,
+        initialQuery: query,
       ),
-    );
+    ),
+  );
+}
+
+/// The center (+) button: every document type, grouped like Hujjatlar, as
+/// big tap targets - picking one opens that type's add form straight away.
+Future<void> showNewDocumentSheet(BuildContext context, UserAccount account) {
+  final groups = _docTypeGroups.entries.toList();
+  return showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheetContext) {
+      final colorScheme = Theme.of(sheetContext).colorScheme;
+      return DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.78,
+        minChildSize: 0.4,
+        maxChildSize: 0.95,
+        builder: (context, scrollController) => ListView(
+          controller: scrollController,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: colorScheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text('Yangi hujjat',
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 2),
+            Text("Qaysi hujjatni kiritasiz?",
+                style: TextStyle(color: colorScheme.onSurfaceVariant)),
+            for (var g = 0; g < groups.length; g++) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(2, 20, 2, 10),
+                child: Text(groups[g].key.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1,
+                      color: colorScheme.onSurfaceVariant,
+                    )),
+              ),
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                // Tall enough for a 3-line label ("Yuk beruvchiga to'lov")
+                // even with Katta shrift on.
+                childAspectRatio: 0.8,
+                children: [
+                  for (final type in groups[g].value)
+                    Pressable(
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        _openDocType(context, type, account, openForm: true);
+                      },
+                      child: GlassContainer(
+                        radius: 20,
+                        shadow: false,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 10),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            GradientIconBadge(
+                              icon: _tabMeta[type]!.$2,
+                              gradient: AppColors.gradientAt(g),
+                              size: 44,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _tabMeta[type]!.$1,
+                              textAlign: TextAlign.center,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.15,
+                                  fontWeight: FontWeight.w700),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// Global search: every document type as a destination.
+List<SearchEntry> documentSearchDestinations(UserAccount account) {
+  final entries = <SearchEntry>[];
+  var index = 0;
+  for (final group in _docTypeGroups.entries) {
+    for (final type in group.value) {
+      final gradient = AppColors.gradientAt(index++);
+      entries.add(SearchEntry(
+        title: _tabMeta[type]!.$1,
+        subtitle: 'Hujjat · ${group.key}',
+        icon: _tabMeta[type]!.$2,
+        gradient: gradient,
+        open: (context) => _openDocType(context, type, account),
+      ));
+    }
   }
+  return entries;
+}
+
+/// Global search over the main document lists (kirim/chiqim/to'lovlar,
+/// savdo, mahsulot kirimi) - by number, counterparty, note, cash register.
+/// Tapping a hit opens that document type's list filtered to it.
+Future<List<SearchEntry>> searchDocuments(
+    String lowerQuery, UserAccount account) async {
+  final dateFormat = DateFormat('dd.MM.yyyy');
+  final results = await Future.wait([
+    ApiClient.instance.getTransactions().catchError((_) => <CashTransaction>[]),
+    ApiClient.instance.getSales().catchError((_) => <Sale>[]),
+    ApiClient.instance.getGoodsReceipts().catchError((_) => <GoodsReceipt>[]),
+  ]);
+  final hits = <SearchEntry>[];
+
+  for (final t in results[0] as List<CashTransaction>) {
+    if (!anyFieldMatches([
+      t.invoiceNumber?.toString(),
+      t.counterpartyName,
+      t.note,
+      t.expenseNameName,
+      t.expenseTypeName,
+      t.cashRegisterName,
+      t.investorName,
+    ], lowerQuery)) {
+      continue;
+    }
+    final type = switch (t.counterpartyType) {
+      'supplier' => _DocType.paymentSupplier,
+      'customer' => _DocType.paymentCustomer,
+      'individual' => _DocType.paymentIndividual,
+      'investor' => _DocType.paymentInvestor,
+      _ => t.expenseTypeId != null ? _DocType.expense : _DocType.transactions,
+    };
+    final isKirim = t.docType == 'kirim';
+    hits.add(SearchEntry(
+      title: [
+        if (t.invoiceNumber != null) '№${t.invoiceNumber}',
+        t.counterpartyName ?? t.expenseNameName ?? t.cashRegisterName,
+      ].join(' · '),
+      subtitle:
+          '${_tabMeta[type]!.$1} · ${dateFormat.format(t.transactionDate)}',
+      icon: isKirim ? Icons.south_west_rounded : Icons.north_east_rounded,
+      gradient: isKirim ? AppColors.incomeGradient : AppColors.expenseGradient,
+      trailing: '${isKirim ? '+' : '−'}${appAmountFormat.format(t.amount)}',
+      open: (context) => _openDocType(context, type, account,
+          query: t.invoiceNumber?.toString() ?? lowerQuery),
+    ));
+  }
+
+  for (final s in results[1] as List<Sale>) {
+    if (!anyFieldMatches([
+      s.invoiceNumber?.toString(),
+      s.counterpartyName,
+      s.note,
+      s.warehouseName,
+    ], lowerQuery)) {
+      continue;
+    }
+    hits.add(SearchEntry(
+      title: [
+        if (s.invoiceNumber != null) '№${s.invoiceNumber}',
+        s.counterpartyName ?? s.warehouseName,
+      ].join(' · '),
+      subtitle: 'Savdo · ${dateFormat.format(s.transactionDate)}',
+      icon: _tabMeta[_DocType.sale]!.$2,
+      gradient: AppColors.incomeGradient,
+      trailing: appAmountFormat.format(s.totalAmount),
+      open: (context) => _openDocType(context, _DocType.sale, account,
+          query: s.invoiceNumber?.toString() ?? lowerQuery),
+    ));
+  }
+
+  for (final r in results[2] as List<GoodsReceipt>) {
+    if (!anyFieldMatches([
+      r.invoiceNumber?.toString(),
+      r.supplierName,
+      r.note,
+      r.warehouseName,
+    ], lowerQuery)) {
+      continue;
+    }
+    hits.add(SearchEntry(
+      title: [
+        if (r.invoiceNumber != null) '№${r.invoiceNumber}',
+        r.supplierName,
+      ].join(' · '),
+      subtitle: 'Mahsulot kirimi · ${dateFormat.format(r.transactionDate)}',
+      icon: _tabMeta[_DocType.goodsReceipt]!.$2,
+      gradient: AppColors.gradientAt(1),
+      trailing: appAmountFormat.format(r.totalAmount),
+      open: (context) => _openDocType(context, _DocType.goodsReceipt, account,
+          query: r.invoiceNumber?.toString() ?? lowerQuery),
+    ));
+  }
+  return hits;
 }

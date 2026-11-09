@@ -104,6 +104,10 @@ class _LivestockSaleFormSheetState extends State<LivestockSaleFormSheet> {
   double _priceOf(TextEditingController controller) =>
       double.tryParse(controller.text.replaceAll(',', '.')) ?? 0;
 
+  /// Hamma bosh raqamlangan bo'lsa sotuv faqat hayvon bo'yicha: bosh soni va
+  /// Summa qo'lda yozilmaydi, tanlangan hayvonlardan yig'iladi.
+  bool get _perAnimalOnly => _animals.isNotEmpty && _unnumberedCount <= 0;
+
   /// Bosh soni va Summa tanlangan hayvonlardan yig'iladi.
   void _refreshSaleTotals() {
     final total =
@@ -333,6 +337,7 @@ class _LivestockSaleFormSheetState extends State<LivestockSaleFormSheet> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _headCountController,
+                readOnly: _perAnimalOnly,
                 decoration: const InputDecoration(
                     labelText: 'Sotilgan bosh soni',
                     prefixIcon: Icon(Icons.numbers_rounded)),
@@ -347,6 +352,7 @@ class _LivestockSaleFormSheetState extends State<LivestockSaleFormSheet> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _amountController,
+                readOnly: _perAnimalOnly,
                 decoration: const InputDecoration(
                     labelText: 'Summa',
                     prefixIcon: Icon(Icons.payments_outlined)),

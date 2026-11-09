@@ -24,6 +24,7 @@ class _LivestockExpenseFormSheetState extends State<LivestockExpenseFormSheet> {
   int? _regionId;
   int? _branchId;
   int? _expenseTypeId;
+  int? _expenseNameId;
   int? _cashRegisterId;
   String _splitMethod = 'equal';
   final _amountController = TextEditingController();
@@ -31,6 +32,7 @@ class _LivestockExpenseFormSheetState extends State<LivestockExpenseFormSheet> {
   final Set<int> _selectedBatchIds = {};
 
   List<NamedItem> _expenseTypes = [];
+  List<NamedItem> _expenseNames = [];
   List<NamedItem> _cashRegisters = [];
   List<NamedItem> _branches = [];
   List<LivestockBatch> _batches = [];
@@ -59,18 +61,21 @@ class _LivestockExpenseFormSheetState extends State<LivestockExpenseFormSheet> {
     try {
       final results = await Future.wait([
         ApiClient.instance.getExpenseTypes(),
+        ApiClient.instance.getExpenseNames(),
         ApiClient.instance.getMyCashRegisters(),
         ApiClient.instance.getLookup('branches'),
       ]);
       _expenseTypes = results[0];
-      _cashRegisters = results[1];
-      _branches = results[2];
+      _expenseNames = results[1];
+      _cashRegisters = results[2];
+      _branches = results[3];
 
       final existing = widget.existing;
       if (existing != null) {
         _date = existing.transactionDate;
         _regionId = existing.regionId;
         _expenseTypeId = existing.expenseTypeId;
+        _expenseNameId = existing.expenseNameId;
         _cashRegisterId = existing.cashRegisterId;
         _splitMethod = existing.splitMethod;
         _amountController.text = _fmtAmount(existing.totalAmount);
@@ -107,6 +112,10 @@ class _LivestockExpenseFormSheetState extends State<LivestockExpenseFormSheet> {
     }
     return base;
   }
+
+  List<NamedItem> get _expenseNameOptions => passiveOptions(
+      _expenseNames.where((e) => e.parentId == _expenseTypeId).toList(),
+      _expenseNameId);
 
   String _fmtAmount(double value) {
     var text = value.toStringAsFixed(2);
@@ -170,6 +179,7 @@ class _LivestockExpenseFormSheetState extends State<LivestockExpenseFormSheet> {
       'regionId': _regionId,
       'cashRegisterId': _cashRegisterId,
       'expenseTypeId': _expenseTypeId,
+      'expenseNameId': _expenseNameId,
       'totalAmount': double.parse(_amountController.text.replaceAll(',', '.')),
       'splitMethod': _splitMethod,
       'batchIds': _selectedBatchIds.toList(),
@@ -268,9 +278,32 @@ class _LivestockExpenseFormSheetState extends State<LivestockExpenseFormSheet> {
                     .map((e) =>
                         DropdownMenuItem(value: e.id, child: Text(e.name)))
                     .toList(),
-                onChanged: (value) => setState(() => _expenseTypeId = value),
+                onChanged: (value) => setState(() {
+                  _expenseTypeId = value;
+                  if (!_expenseNameOptions.any((e) => e.id == _expenseNameId)) {
+                    _expenseNameId = null;
+                  }
+                }),
                 validator: (value) =>
                     value == null ? 'Xarajat turi tanlanishi shart.' : null,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                // Turi o'zgarsa ro'yxat ham o'zgaradi - eski tanlov qolib
+                // ketmasligi uchun maydon qayta quriladi.
+                key: ValueKey('expense-name-$_expenseTypeId'),
+                initialValue: _expenseNameId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Xarajat nomi',
+                    prefixIcon: Icon(Icons.label_outline_rounded)),
+                items: _expenseNameOptions
+                    .map((e) =>
+                        DropdownMenuItem(value: e.id, child: Text(e.name)))
+                    .toList(),
+                onChanged: _expenseTypeId == null
+                    ? null
+                    : (value) => setState(() => _expenseNameId = value),
               ),
               const SizedBox(height: 12),
               TextFormField(
