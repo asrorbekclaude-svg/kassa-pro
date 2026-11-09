@@ -63,7 +63,7 @@ const GROUPS = [
   { label: 'Savdo', table: 'sales', where: 'TRUE', sequence: 'sale_invoice_number_seq' },
   { label: 'Asosiy vosita sotib olish', table: 'fixed_asset_purchases', where: 'TRUE', sequence: 'fixed_asset_purchase_invoice_number_seq' },
   { label: "Asosiy vosita boshlang'ich qoldig'i", table: 'fixed_asset_opening_balances', where: 'TRUE', sequence: 'fixed_asset_opening_balance_invoice_number_seq' },
-  { label: 'Partiya', table: 'livestock_batches', where: 'TRUE', sequence: 'livestock_batch_invoice_number_seq' },
+  { label: 'Hayvon kirimi', table: 'livestock_receipts', where: 'TRUE', sequence: 'livestock_batch_invoice_number_seq' },
   { label: 'Partiya xarajati', table: 'livestock_expenses', where: 'TRUE', sequence: 'livestock_expense_invoice_number_seq' },
   { label: 'Partiyaga mahsulot xarajati', table: 'livestock_product_expenses', where: 'TRUE', sequence: 'livestock_product_expense_invoice_number_seq' },
   { label: 'Partiya sotuvi', table: 'livestock_sales', where: 'TRUE', sequence: 'livestock_sale_invoice_number_seq' },

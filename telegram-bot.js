@@ -125,9 +125,9 @@ bot.onText(/^\/qoldiq/, async (msg) => {
           FROM fixed_asset_purchases fap
           WHERE $1 = 'supplier' AND fap.supplier_id = $2
           UNION ALL
-          SELECT lb.currency_id, -lb.purchase_amount AS delta
-          FROM livestock_batches lb
-          WHERE $1 = 'supplier' AND lb.supplier_id = $2
+          SELECT lr.currency_id, -lr.total_amount AS delta
+          FROM livestock_receipts lr
+          WHERE $1 = 'supplier' AND lr.supplier_id = $2
           UNION ALL
           SELECT iob.currency_id, -iob.amount AS delta
           FROM investor_opening_balances iob

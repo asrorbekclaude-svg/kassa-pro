@@ -12,7 +12,7 @@ test.describe.configure({ mode: 'serial' });
 
 const num = (v) => Number(v) || 0;
 
-test.describe('Ikki valyutada tannarx (Mahsulot kirimi va Partiya)', () => {
+test.describe('Ikki valyutada tannarx (Mahsulot kirimi va Hayvon kirimi)', () => {
   let api;
   let registry;
   let tag;
@@ -185,54 +185,47 @@ test.describe('Ikki valyutada tannarx (Mahsulot kirimi va Partiya)', () => {
     expect(num(doc.total_amount_base)).toBeCloseTo(num(doc.total_amount), 2);
   });
 
-  test('Partiya ham narxni ikkala valyutada saqlaydi', async () => {
-    const res = await api.post('/api/livestock-batches', {
-      data: {
-        transactionDate: today,
-        warehouseId: partiyaWarehouseId,
-        regionId,
-        supplierId,
-        currencyId: foreignCurrency.id,
-        animalName: `${tag}_qo'y`,
-        batchType: 'yaylov',
-        headCount: 4,
-        purchaseAmount: 200,
-        exchangeRate: RATE,
-        note: `${tag}_batch`,
-      },
+  // Partiya - guruh (valyutasi o'zida), narx Hayvon kirimida yoziladi.
+  let batchId;
+
+  async function receiptWithAnimals(prices, extra) {
+    const lines = [];
+    for (const price of prices) {
+      const card = await api.post('/api/livestock-animals', { data: { name: `${tag}_qo'y`, sex: 'qoy' } });
+      expect(card.status(), await card.text()).toBe(201);
+      lines.push({ animalId: registry.track('livestock-animals', (await card.json()).id), price });
+    }
+    const res = await api.post('/api/livestock-receipts', {
+      data: { transactionDate: today, livestockBatchId: batchId, supplierId, lines, ...extra },
     });
     expect(res.status(), await res.text()).toBe(201);
-    const id = registry.track('livestock-batches', (await res.json()).id);
+    const id = registry.track('livestock-receipts', (await res.json()).id);
+    return (await (await api.get('/api/livestock-receipts')).json()).find((r) => String(r.id) === String(id));
+  }
 
-    const batch = (await (await api.get('/api/livestock-batches')).json()).find((r) => String(r.id) === String(id));
+  test('Hayvon kirimi narxni ikkala valyutada saqlaydi', async () => {
+    const batchRes = await api.post('/api/livestock-batches', {
+      data: { animalName: `${tag}_qo'y`, warehouseId: partiyaWarehouseId, currencyId: foreignCurrency.id, batchType: 'yaylov' },
+    });
+    expect(batchRes.status(), await batchRes.text()).toBe(201);
+    batchId = registry.track('livestock-batches', (await batchRes.json()).id);
+
+    const receipt = await receiptWithAnimals([150, 50], { exchangeRate: RATE, note: `${tag}_batch` });
+    expect(num(receipt.total_amount)).toBeCloseTo(200, 2);
+    expect(num(receipt.total_amount_base)).toBeCloseTo(200 * RATE, 2);
+    expect(String(receipt.base_currency_id)).toBe(String(baseCurrency.id));
+
+    const batch = (await (await api.get('/api/livestock-batches')).json()).find((r) => r.id === batchId);
+    expect(batch.head_count).toBe(2);
     expect(num(batch.purchase_amount)).toBeCloseTo(200, 2);
-    expect(num(batch.purchase_price)).toBeCloseTo(50, 2);
+    expect(num(batch.purchase_price)).toBeCloseTo(100, 2);
     expect(num(batch.purchase_amount_base)).toBeCloseTo(200 * RATE, 2);
-    expect(num(batch.purchase_price_base)).toBeCloseTo(50 * RATE, 2);
-    expect(String(batch.base_currency_id)).toBe(String(baseCurrency.id));
   });
 
   test('kurs yuborilmasa "Kurs" ro‘yxatidan o‘zi topiladi', async () => {
-    const res = await api.post('/api/livestock-batches', {
-      data: {
-        transactionDate: today,
-        warehouseId: partiyaWarehouseId,
-        regionId,
-        supplierId,
-        currencyId: foreignCurrency.id,
-        animalName: `${tag}_avto`,
-        batchType: 'yaylov',
-        headCount: 1,
-        purchaseAmount: 10,
-        note: `${tag}_autorate`,
-      },
-    });
-    expect(res.status(), await res.text()).toBe(201);
-    const id = registry.track('livestock-batches', (await res.json()).id);
-
-    const batch = (await (await api.get('/api/livestock-batches')).json()).find((r) => String(r.id) === String(id));
-    expect(num(batch.exchange_rate)).toBeCloseTo(RATE, 4);
-    expect(num(batch.purchase_amount_base)).toBeCloseTo(10 * RATE, 2);
+    const receipt = await receiptWithAnimals([10], { note: `${tag}_autorate` });
+    expect(num(receipt.exchange_rate)).toBeCloseTo(RATE, 4);
+    expect(num(receipt.total_amount_base)).toBeCloseTo(10 * RATE, 2);
   });
 
   test('bazada ham ikkala qiymat yotadi (hisobot uchun)', async () => {

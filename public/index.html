@@ -9,7 +9,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236366f1'/%3E%3Ctext x='16' y='22' font-size='16' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3EK%3C/text%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="styles.css?v=20261102b" />
+    <link rel="stylesheet" href="styles.css?v=20261109e" />
   </head>
   <body>
     <div class="login-overlay" id="login-overlay">
@@ -233,25 +233,96 @@
 
         <main class="main-panel">
           <section class="view-panel active" id="view-dashboard">
-            <div class="content-card" aria-labelledby="dashboard-attention-title">
-              <div class="panel-header">
-                <h2 id="dashboard-attention-title">Diqqat talab qiladi</h2>
+            <div class="dash-hero">
+              <div class="dash-hero-text">
+                <h1 class="dash-hero-title" id="dash-greeting">Xush kelibsiz</h1>
+                <p class="dash-hero-sub"><span id="dash-date"></span><span class="dash-dot" aria-hidden="true">·</span><span id="dash-company"></span></p>
               </div>
-              <ul class="attention-list hidden" id="dashboard-attention-list"></ul>
-              <p class="empty-state hidden" id="dashboard-attention-empty">Hammasi joyida — diqqat talab qiladigan narsa yo'q.</p>
+              <div class="dash-period" role="tablist" aria-label="Davr" id="dash-period">
+                <button type="button" class="dash-period-btn" data-days="7">7 kun</button>
+                <button type="button" class="dash-period-btn active" data-days="30">30 kun</button>
+                <button type="button" class="dash-period-btn" data-days="90">90 kun</button>
+                <button type="button" class="dash-period-btn" data-days="365">1 yil</button>
+              </div>
             </div>
 
-            <div class="content-card" aria-labelledby="dashboard-title">
-              <div class="panel-header">
-                <h2 id="dashboard-title">Kassalar qoldig'i</h2>
-              </div>
-              <div class="cash-breakdown" id="dashboard-cash-breakdown">
-                <ul class="compact-balance-list" id="cash-region-list"></ul>
-                <p class="empty-state hidden" id="cash-region-empty">Hudud bo'yicha ma'lumot yo‘q.</p>
-              </div>
-              <p class="empty-state hidden" id="balance-empty">Hozircha ma'lumot yo‘q.</p>
+            <div class="dash-kpis" id="dash-kpis">
+              <div class="dash-kpi dash-kpi-hero dash-skeleton"></div>
+              <div class="dash-kpi dash-skeleton"></div>
+              <div class="dash-kpi dash-skeleton"></div>
+              <div class="dash-kpi dash-skeleton"></div>
+              <div class="dash-kpi dash-skeleton"></div>
             </div>
 
+            <div class="dash-grid">
+              <div class="content-card dash-card dash-card-flow">
+                <div class="dash-card-head">
+                  <div>
+                    <h2>Pul oqimi</h2>
+                    <p class="dash-card-sub" id="dash-flow-sub">Kirim va chiqim</p>
+                  </div>
+                  <div class="dash-legend">
+                    <span class="dash-legend-item"><i class="dash-key dash-key-in"></i>Kirim</span>
+                    <span class="dash-legend-item"><i class="dash-key dash-key-out"></i>Chiqim</span>
+                    <span class="dash-legend-item"><i class="dash-key dash-key-net"></i>Sof oqim</span>
+                  </div>
+                </div>
+                <div class="dash-card-body dash-chart" id="dash-flow-chart"></div>
+              </div>
+
+              <div class="content-card dash-card dash-card-cash">
+                <div class="dash-card-head">
+                  <div>
+                    <h2>Kassa tarkibi</h2>
+                    <p class="dash-card-sub">Hudud bo'yicha</p>
+                  </div>
+                </div>
+                <div class="dash-card-body" id="dash-cash-donut"></div>
+              </div>
+
+              <div class="content-card dash-card">
+                <div class="dash-card-head">
+                  <div>
+                    <h2>Hisob-kitoblar</h2>
+                    <p class="dash-card-sub">Haqdorlik va qarzdorlik</p>
+                  </div>
+                </div>
+                <div class="dash-card-body dash-scroll" id="dash-debts"></div>
+              </div>
+
+              <div class="content-card dash-card">
+                <div class="dash-card-head">
+                  <div>
+                    <h2>Xarajatlar tarkibi</h2>
+                    <p class="dash-card-sub">Tanlangan davr</p>
+                  </div>
+                </div>
+                <div class="dash-card-body dash-scroll" id="dash-expense-bars"></div>
+              </div>
+
+              <div class="content-card dash-card">
+                <div class="dash-card-head">
+                  <div>
+                    <h2>Kirim manbalari</h2>
+                    <p class="dash-card-sub">Tanlangan davr</p>
+                  </div>
+                </div>
+                <div class="dash-card-body dash-scroll" id="dash-income-bars"></div>
+              </div>
+
+              <div class="content-card dash-card dash-card-recent">
+                <div class="dash-card-head">
+                  <div>
+                    <h2>So'nggi operatsiyalar</h2>
+                    <p class="dash-card-sub">Tanlangan davrdagi oxirgilari</p>
+                  </div>
+                </div>
+                <ul class="dash-card-body dash-scroll dash-recent" id="dash-recent"></ul>
+              </div>
+
+            </div>
+
+            <div class="dash-tooltip hidden" id="dash-tooltip" role="tooltip"></div>
           </section>
 
           <section class="view-panel" id="view-documents">
@@ -296,9 +367,11 @@
                   <details class="doc-type-group">
                     <summary>Chorvachilik</summary>
                     <div class="doc-type-group-items">
-                      <button type="button" class="doc-type-card" data-doctype="livestock-batch">Partiya</button>
+                      <button type="button" class="doc-type-card" data-doctype="livestock-receipt">Hayvon kirimi</button>
                       <button type="button" class="doc-type-card" data-doctype="livestock-expense">Partiya xarajati</button>
                       <button type="button" class="doc-type-card" data-doctype="livestock-product-expense">Partiyaga mahsulot xarajati</button>
+                      <button type="button" class="doc-type-card" data-doctype="livestock-mating">Qochirish</button>
+                      <button type="button" class="doc-type-card" data-doctype="livestock-birth">Tug'ish</button>
                       <button type="button" class="doc-type-card" data-doctype="livestock-sale">Partiya sotuvi</button>
                       <button type="button" class="doc-type-card" data-doctype="livestock-grazing">Kunlik boquv</button>
                     </div>
@@ -430,6 +503,7 @@
                   <details class="doc-type-group" data-category="livestock">
                     <summary>Chorvachilik</summary>
                     <div class="doc-type-group-items">
+                      <button type="button" class="doc-type-card subtab" data-resource="livestock-batches" data-category="livestock">Partiyalar</button>
                       <button type="button" class="doc-type-card subtab" data-resource="livestock-animals" data-category="livestock">Hayvonlar</button>
                     </div>
                   </details>
@@ -479,6 +553,8 @@
                   <button type="button" class="doc-type-card active" data-report="balance">Balans</button>
                   <button type="button" class="doc-type-card" data-report="cashflow">Kassa oqimi</button>
                   <button type="button" class="doc-type-card" data-report="livestock">Partiya hisoboti</button>
+                  <button type="button" class="doc-type-card" data-report="breeding">Ko'payish hisoboti</button>
+                  <button type="button" class="doc-type-card" data-report="animals">Hayvonlar hisoboti</button>
                   <button type="button" class="doc-type-card" data-report="product-ledger">Mahsulot sverkasi</button>
                   <button type="button" class="doc-type-card" data-report="cash-ledger">Kassa sverkasi</button>
                   <button type="button" class="doc-type-card" data-report="other">Boshqa hisobotlar</button>
@@ -602,6 +678,11 @@
                     <div class="content-card">
                       <div class="panel-header">
                         <h2>Kirim / Chiqim dinamikasi</h2>
+                        <div class="dash-legend">
+                          <span class="dash-legend-item"><i class="dash-key dash-key-in"></i>Kirim</span>
+                          <span class="dash-legend-item"><i class="dash-key dash-key-out"></i>Chiqim</span>
+                          <span class="dash-legend-item"><i class="dash-key dash-key-net"></i>Sof oqim</span>
+                        </div>
                       </div>
                       <div class="cashflow-chart" id="cashflow-chart"></div>
                     </div>
@@ -689,6 +770,79 @@
                     </div>
                     <ul class="data-list" id="livestock-batches-report-list"></ul>
                     <p class="empty-state hidden" id="livestock-batches-report-empty">Hozircha ma'lumot yo‘q.</p>
+                  </div>
+                </div>
+
+                <div id="reports-breeding-panel" class="hidden">
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Qo'ylar bo'yicha ko'payish</h2>
+                    </div>
+                    <p class="item-meta" id="breeding-report-summary"></p>
+                    <div class="table-scroll breeding-report-scroll">
+                      <table class="items-table breeding-report-table">
+                        <thead>
+                          <tr>
+                            <th>Qo'y</th>
+                            <th>Partiya</th>
+                            <th>Qochirilgan</th>
+                            <th>Tug'di</th>
+                            <th>Qo'zilar</th>
+                            <th>Oxirgi qochirish</th>
+                            <th>Qo'chqor</th>
+                            <th>Holati</th>
+                          </tr>
+                        </thead>
+                        <tbody id="breeding-report-body"></tbody>
+                      </table>
+                    </div>
+                    <p class="empty-state hidden" id="breeding-report-empty">Hozircha qo'ylar yo'q.</p>
+                  </div>
+                </div>
+
+                <div id="reports-animals-panel" class="hidden">
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Hayvonlar bo'yicha tannarx va ko'payish</h2>
+                    </div>
+                    <div class="animals-report-filters">
+                      <div class="form-field">
+                        <label for="animals-report-batch">Partiya</label>
+                        <select id="animals-report-batch"><option value="">Hammasi</option></select>
+                      </div>
+                      <div class="form-field">
+                        <label for="animals-report-status">Holati</label>
+                        <select id="animals-report-status">
+                          <option value="">Hammasi</option>
+                          <option value="alive">Partiyada</option>
+                          <option value="sold">Sotilgan</option>
+                          <option value="dead">Nobud</option>
+                          <option value="lamb">Qo'zilar</option>
+                        </select>
+                      </div>
+                      <div class="form-field">
+                        <label for="animals-report-search">Qidirish</label>
+                        <input type="text" id="animals-report-search" placeholder="Raqam yoki nom" />
+                      </div>
+                    </div>
+                    <div class="animals-report-summary" id="animals-report-summary"></div>
+                    <div class="table-scroll">
+                      <table class="items-table animals-report-table">
+                        <thead>
+                          <tr>
+                            <th>Hayvon</th>
+                            <th>Partiya</th>
+                            <th>Holati</th>
+                            <th class="num">Tannarx</th>
+                            <th class="num">Sotuv</th>
+                            <th class="num">Foyda / zarar</th>
+                            <th>Ko'payish</th>
+                          </tr>
+                        </thead>
+                        <tbody id="animals-report-body"></tbody>
+                      </table>
+                    </div>
+                    <p class="empty-state hidden" id="animals-report-empty">Hozircha hayvonlar yo'q.</p>
                   </div>
                 </div>
 
@@ -966,6 +1120,6 @@
       </div>
     </div>
 
-    <script src="app.js?v=20261102b"></script>
+    <script src="app.js?v=20261109e"></script>
   </body>
 </html>

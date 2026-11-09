@@ -1541,3 +1541,82 @@ ALTER TABLE expense_names ADD COLUMN IF NOT EXISTS is_passive BOOLEAN NOT NULL D
 ALTER TABLE cash_registers ADD COLUMN IF NOT EXISTS is_passive BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE fixed_assets ADD COLUMN IF NOT EXISTS is_passive BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS is_passive BOOLEAN NOT NULL DEFAULT false;
+
+-- Hayvon kirimi (2026-11-03). Partiya endi Ma'lumotlar > Chorvachilik'dagi
+-- guruh: nomi, ombori, turi, valyutasi. Hayvonlar unga "Hayvon kirimi"
+-- hujjati orqali kiradi - har qatorda bitta hayvon va uning narxi. Partiyaning
+-- bosh soni/summasi kirimlardan yig'iladi (server.js'dagi
+-- syncLivestockBatchTotals), yuk beruvchi qarzi esa kirimdan olinadi.
+ALTER TABLE livestock_batches ALTER COLUMN supplier_id DROP NOT NULL;
+ALTER TABLE livestock_batches DROP CONSTRAINT IF EXISTS livestock_batches_head_count_check;
+ALTER TABLE livestock_batches ADD CONSTRAINT livestock_batches_head_count_check CHECK (head_count >= 0);
+
+-- legacy_* - eski Partiya hujjatidan ko'chirilgan, hali hayvon tanlanmagan
+-- boshlar va ularning summasi. Foydalanuvchi hayvonlarni tanlab narx yozgach,
+-- shu qatorni olib tashlaydi; ungacha qarz ham, tannarx ham eskicha qoladi.
+CREATE TABLE IF NOT EXISTS livestock_receipts (
+  id SERIAL PRIMARY KEY,
+  invoice_number INTEGER,
+  transaction_date DATE NOT NULL,
+  livestock_batch_id INTEGER NOT NULL REFERENCES livestock_batches(id) ON DELETE RESTRICT,
+  region_id INTEGER NOT NULL REFERENCES regions(id) ON DELETE RESTRICT,
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
+  currency_id INTEGER NOT NULL REFERENCES currencies(id) ON DELETE RESTRICT,
+  exchange_rate NUMERIC(18, 8) NOT NULL DEFAULT 1,
+  base_currency_id INTEGER REFERENCES currencies(id) ON DELETE RESTRICT,
+  total_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  total_amount_base NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  legacy_head_count INTEGER NOT NULL DEFAULT 0 CHECK (legacy_head_count >= 0),
+  legacy_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  legacy_amount_base NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_livestock_receipts_batch ON livestock_receipts (livestock_batch_id);
+CREATE INDEX IF NOT EXISTS idx_livestock_receipts_supplier ON livestock_receipts (supplier_id);
+CREATE INDEX IF NOT EXISTS idx_livestock_receipts_region ON livestock_receipts (region_id);
+
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS livestock_receipt_id INTEGER REFERENCES livestock_receipts(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_livestock_animals_receipt ON livestock_animals (livestock_receipt_id);
+
+-- Eski Partiya hujjati -> bitta kirim (faktura raqami, sana, yuk beruvchi,
+-- kurs va summa o'zi). Ichidagi hayvonlar kirim qatori bo'ladi, qolgan
+-- raqamsiz boshlar legacy_* ga tushadi. Ko'chirilgan partiyada supplier_id
+-- NULL qilinadi - qayta ishga tushirilganda ikkinchi marta ko'chirilmaydi.
+INSERT INTO livestock_receipts
+  (invoice_number, transaction_date, livestock_batch_id, region_id, supplier_id, currency_id, exchange_rate,
+   base_currency_id, total_amount, total_amount_base, legacy_head_count, legacy_amount, legacy_amount_base, note)
+SELECT lb.invoice_number, lb.transaction_date, lb.id, lb.region_id, lb.supplier_id, lb.currency_id, lb.exchange_rate,
+  lb.base_currency_id, lb.purchase_amount, lb.purchase_amount_base,
+  GREATEST(lb.head_count - COALESCE(a.cnt, 0), 0),
+  lb.purchase_amount - COALESCE(a.total, 0),
+  lb.purchase_amount_base - CASE WHEN lb.base_currency_id IS NULL THEN 0 ELSE ROUND(COALESCE(a.total, 0) * lb.exchange_rate, 2) END,
+  lb.note
+FROM livestock_batches lb
+LEFT JOIN (
+  SELECT livestock_batch_id, COUNT(*) AS cnt, SUM(purchase_cost) AS total FROM livestock_animals GROUP BY livestock_batch_id
+) a ON a.livestock_batch_id = lb.id
+WHERE lb.supplier_id IS NOT NULL;
+
+UPDATE livestock_animals la SET livestock_receipt_id = lr.id
+FROM livestock_receipts lr
+WHERE lr.livestock_batch_id = la.livestock_batch_id AND la.livestock_receipt_id IS NULL;
+
+UPDATE livestock_batches SET supplier_id = NULL WHERE supplier_id IS NOT NULL;
+
+-- Ko'payish (2026-11-03). Tannarx har bir hayvonning o'zida yuradi, partiya
+-- faqat guruh. Tug'ilgan qo'zi - hayvon kartasi (onasining partiyasida),
+-- livestock_mating_id orqali ona/ota topiladi. Onaning xarid narxi ona va
+-- qo'zilarga teng bo'linadi (jami o'zgarmaydi); mother_cost_before - tug'ishni
+-- bekor qilganda onaning narxini tiklash uchun. Nobud bo'lgan hayvon
+-- (died_at) zaxiradan chiqadi, tannarxi shu kuni zarar bo'ladi.
+-- livestock_lambs endi ishlatilmaydi (eski yozuvlar uchun qoldirildi).
+ALTER TABLE livestock_matings ADD COLUMN IF NOT EXISTS mother_cost_before NUMERIC(14, 2);
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS livestock_mating_id INTEGER REFERENCES livestock_matings(id) ON DELETE RESTRICT;
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS birth_date DATE;
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS birth_weight NUMERIC(8, 2);
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS note TEXT;
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS died_at DATE;
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS death_note TEXT;
+CREATE INDEX IF NOT EXISTS idx_livestock_animals_mating ON livestock_animals (livestock_mating_id);

@@ -46,7 +46,7 @@ test.describe('Faktura raqami: har bir tur alohida', () => {
       'opening-debt',
       'goods-receipt',
       'sale',
-      'livestock-batch',
+      'livestock-receipt',
       'cash-conversion',
     ];
     // Har bir turdan ketma-ket ikkita raqam olinadi: ikkinchisi birinchisidan

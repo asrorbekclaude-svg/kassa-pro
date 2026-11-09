@@ -120,12 +120,6 @@ const productStockEmptyEl = document.getElementById('product-stock-empty');
 const livestockBatchesReportListEl = document.getElementById('livestock-batches-report-list');
 const livestockBatchesReportEmptyEl = document.getElementById('livestock-batches-report-empty');
 
-const balanceEmptyEl = document.getElementById('balance-empty');
-const dashboardCashBreakdownEl = document.getElementById('dashboard-cash-breakdown');
-const cashRegionListEl = document.getElementById('cash-region-list');
-const cashRegionEmptyEl = document.getElementById('cash-region-empty');
-const dashboardAttentionListEl = document.getElementById('dashboard-attention-list');
-const dashboardAttentionEmptyEl = document.getElementById('dashboard-attention-empty');
 
 const financialBalanceAktivEl = document.getElementById('financial-balance-aktiv');
 const financialBalancePassivEl = document.getElementById('financial-balance-passiv');
@@ -144,6 +138,8 @@ const reportsBalancePanelEl = document.getElementById('reports-balance-panel');
 const reportsCashflowPanelEl = document.getElementById('reports-cashflow-panel');
 const reportsOtherPanelEl = document.getElementById('reports-other-panel');
 const reportsLivestockPanelEl = document.getElementById('reports-livestock-panel');
+const reportsBreedingPanelEl = document.getElementById('reports-breeding-panel');
+const reportsAnimalsPanelEl = document.getElementById('reports-animals-panel');
 const reportsProductLedgerPanelEl = document.getElementById('reports-product-ledger-panel');
 const reportsCashLedgerPanelEl = document.getElementById('reports-cash-ledger-panel');
 
@@ -391,6 +387,7 @@ const RESOURCE_ICON = {
   branches: 'building',
   regions: 'building',
   warehouses: 'building',
+  'livestock-batches': 'usersRound',
   'livestock-animals': 'usersRound',
   currencies: 'coin',
   'currency-rates': 'coin',
@@ -1296,6 +1293,141 @@ async function loadLivestockBatchesReport() {
   });
 }
 
+// Ko'payish hisoboti: har bir qo'y - nechta qochirilgan, nechta tug'gan,
+// nechta qo'zi bergan, oxirgi qochirish va holati (bo'g'oz bo'lsa kutilayotgan
+// tug'ish sanasi).
+async function loadLivestockBreedingReport() {
+  const bodyEl = document.getElementById('breeding-report-body');
+  const emptyEl = document.getElementById('breeding-report-empty');
+  const summaryEl = document.getElementById('breeding-report-summary');
+  if (!bodyEl) return;
+  const rows = await apiRequest('/api/reports/livestock-breeding');
+  emptyEl.classList.toggle('hidden', rows.length > 0);
+  const alive = rows.filter((r) => !r.died_at && !r.is_sold);
+  const pregnant = alive.filter((r) => r.expected_birth_date);
+  summaryEl.textContent = rows.length
+    ? [
+        `${alive.length} ta qo'y`,
+        `Bo'g'oz: ${pregnant.length}`,
+        `Jami tug'ish: ${rows.reduce((sum, r) => sum + r.birth_count, 0)}`,
+        `Jami qo'zi: ${rows.reduce((sum, r) => sum + r.lamb_count, 0)}`,
+      ].join(' · ')
+    : '';
+  bodyEl.innerHTML = html`${rows.map((r) => {
+    const status = r.died_at
+      ? `Nobud · ${livestockDateLabel(r.died_at)}`
+      : r.is_sold
+      ? 'Sotilgan'
+      : r.expected_birth_date
+      ? `Bo'g'oz · tug'ish ${livestockDateLabel(r.expected_birth_date)}`
+      : 'Bo\'sh';
+    return html`<tr class="${r.died_at || r.is_sold ? 'breeding-row-gone' : ''}">
+      <td><strong>${r.tag_number}</strong> ${r.name || ''}${r.is_lamb ? html` <span class="doc-type-badge">Qo'zi</span>` : ''}</td>
+      <td>${r.batch_name}</td>
+      <td>${r.mating_count}</td>
+      <td>${r.birth_count}${r.failed_count ? ` (${r.failed_count} bekor)` : ''}</td>
+      <td>${r.lamb_count}</td>
+      <td>${livestockDateLabel(r.last_mating_date)}</td>
+      <td>${r.last_ram_tag || ''}</td>
+      <td>${status}</td>
+    </tr>`;
+  })}`;
+}
+
+// Hayvonlar hisoboti: har bir hayvonning tannarxi (xarid + xarajat ulushi),
+// sotuv, foyda/zarar, nechta tug'gani va qo'zilari. Filtrlar brauzerda -
+// server bir marta so'raladi.
+let livestockAnimalsReportRows = [];
+
+function livestockAnimalReportStatus(r) {
+  if (r.died_at) return `Nobud · ${livestockDateLabel(r.died_at)}`;
+  if (r.is_sold) return `Sotilgan · ${livestockDateLabel(r.sold_on)}`;
+  return r.is_pregnant ? "Partiyada · bo'g'oz" : 'Partiyada';
+}
+
+function drawLivestockAnimalsReport() {
+  const bodyEl = document.getElementById('animals-report-body');
+  const batch = document.getElementById('animals-report-batch').value;
+  const status = document.getElementById('animals-report-status').value;
+  const query = document.getElementById('animals-report-search').value.trim().toLowerCase();
+  const rows = livestockAnimalsReportRows.filter((r) => {
+    if (batch && String(r.livestock_batch_id) !== batch) return false;
+    if (status === 'alive' && (r.died_at || r.is_sold)) return false;
+    if (status === 'sold' && !r.is_sold) return false;
+    if (status === 'dead' && !r.died_at) return false;
+    if (status === 'lamb' && !r.is_lamb) return false;
+    return !query || r.tag_number.toLowerCase().includes(query) || (r.name || '').toLowerCase().includes(query);
+  });
+  const money = (value) => (value === null || value === undefined ? '' : amountFormatter.format(Number(value)));
+
+  // Jami - valyuta bo'yicha alohida (partiyalar har xil valyutada bo'lishi mumkin).
+  const totals = new Map();
+  rows.forEach((r) => {
+    const t = totals.get(r.currency_name) || { count: 0, cost: 0, sale: 0, profit: 0 };
+    t.count += 1;
+    if (!r.is_sold && !r.died_at) t.cost += Number(r.total_cost);
+    if (r.is_sold) t.sale += Number(r.sale_price || 0);
+    if (r.profit !== null) t.profit += Number(r.profit);
+    totals.set(r.currency_name, t);
+  });
+  const alive = rows.filter((r) => !r.is_sold && !r.died_at).length;
+  document.getElementById('animals-report-summary').innerHTML = html`
+    <span><strong>${rows.length}</strong> ta hayvon · partiyada ${alive}</span>
+    <span>Tug'ishlar: <strong>${rows.reduce((sum, r) => sum + r.birth_count, 0)}</strong></span>
+    <span>Qo'zilar: <strong>${rows.reduce((sum, r) => sum + r.lamb_count, 0)}</strong></span>
+    ${[...totals].map(
+      ([currency, t]) => html`<span>${currency}: qoldiq tannarxi <strong>${money(t.cost)}</strong> · sotuv ${money(t.sale)} ·
+        <strong class="${t.profit < 0 ? 'animals-report-loss' : 'animals-report-gain'}">foyda/zarar ${money(t.profit)}</strong></span>`
+    )}
+  `;
+  bodyEl.innerHTML = html`${rows.map(
+    (r) => html`<tr class="${r.died_at || r.is_sold ? 'breeding-row-gone' : ''}">
+      <td>
+        <strong>${r.tag_number}</strong> ${r.name || ''}
+        <span class="item-meta">${[LIVESTOCK_SEX_LABELS[r.sex], r.breed, r.is_lamb ? `Qo'zi · ona ${r.mother_tag || '—'}` : null]
+          .filter(Boolean)
+          .join(' · ')}</span>
+      </td>
+      <td>${r.batch_name}</td>
+      <td>${livestockAnimalReportStatus(r)}</td>
+      <td class="num">
+        <strong>${money(r.total_cost)}</strong>
+        <span class="item-meta">xarid ${money(r.purchase_cost)} · xarajat ${money(r.expense_cost)}</span>
+      </td>
+      <td class="num">${r.is_sold ? money(r.sale_price) : ''}</td>
+      <td class="num ${Number(r.profit) < 0 ? 'animals-report-loss' : 'animals-report-gain'}">${money(r.profit)}</td>
+      <td>${
+        r.sex === 'qoy'
+          ? `Tug'di: ${r.birth_count} · qo'zi: ${r.lamb_count}`
+          : r.sired_count
+          ? `${r.sired_count} ta qo'zi otasi`
+          : ''
+      }</td>
+    </tr>`
+  )}`;
+  document.getElementById('animals-report-empty').classList.toggle('hidden', rows.length > 0);
+}
+
+async function loadLivestockAnimalsReport() {
+  if (!reportsAnimalsPanelEl) return;
+  livestockAnimalsReportRows = await apiRequest('/api/reports/livestock-animals');
+  const batchSelect = document.getElementById('animals-report-batch');
+  const current = batchSelect.value;
+  const batches = new Map(livestockAnimalsReportRows.map((r) => [r.livestock_batch_id, r.batch_name]));
+  batchSelect.innerHTML = html`<option value="">Hammasi</option>${[...batches].map(
+    ([id, name]) => html`<option value="${id}">${name}</option>`
+  )}`;
+  batchSelect.value = batches.has(Number(current)) ? current : '';
+  if (!reportsAnimalsPanelEl.dataset.wired) {
+    reportsAnimalsPanelEl.dataset.wired = '1';
+    ['animals-report-batch', 'animals-report-status'].forEach((id) =>
+      document.getElementById(id).addEventListener('change', drawLivestockAnimalsReport)
+    );
+    document.getElementById('animals-report-search').addEventListener('input', drawLivestockAnimalsReport);
+  }
+  drawLivestockAnimalsReport();
+}
+
 // Barcha valyutalarni KOMPANIYA VALYUTASIGA aylantirish uchun "Kurs"
 // ro'yxatidagi (currency_rates) kurslar bir marta olib kesh qilinadi -
 // dashboard bir necha joyda shu kursdan foydalanadi (Kassa jami, Aktiv/Passiv
@@ -1336,269 +1468,6 @@ function formatUsd(amount) {
   const sign = amount < 0 ? '-' : '';
   const { prefix, suffix } = baseCurrencyDisplay();
   return `${sign}${prefix}${amountFormatter.format(Math.abs(amount))}${suffix}`;
-}
-
-// Kassa registri KOMPANIYA darajasida yaratiladi, lekin pul aslida hujjat
-// yozilgan Hududda turadi - shuning uchun "Jami" ostida u Filial -> Hudud ->
-// kassa+valyuta kesimida ochib ko'rsatiladi. Hududga bog'lanmagan summalar
-// (registrning o'z boshlang'ich qoldig'i, hududsiz eski hujjatlar) "Hudud
-// belgilanmagan" guruhida qoladi - guruhlar yig'indisi yuqoridagi "Jami" bilan
-// bir xil chiqishi kerak, aks holda dashboardda ikkita mos kelmaydigan raqam
-// paydo bo'lardi.
-function renderCashByRegion(rows, toUsd, showCompanyName) {
-  if (!cashRegionListEl || !cashRegionEmptyEl) return;
-  cashRegionListEl.innerHTML = '';
-  if (!rows.length) {
-    cashRegionEmptyEl.classList.remove('hidden');
-    return;
-  }
-  cashRegionEmptyEl.classList.add('hidden');
-
-  // Guruhning (Filial yoki Hudud) jamisi kompaniya valyutasida; guruh ichida
-  // kursi topilmagan valyuta bo'lsa jami yig'ilmaydi - noto'g'ri raqam
-  // ko'rsatgandan ko'ra "Kurs yo'q" deyilgani ma'qul.
-  const groupTotal = (groupRows) => {
-    let total = 0;
-    let hasRate = true;
-    groupRows.forEach((row) => {
-      const usd = toUsd(row.balance, row.currency_id);
-      if (usd == null) hasRate = false;
-      else total += usd;
-    });
-    return hasRate ? formatUsd(total) : "Kurs yo'q";
-  };
-
-  const branches = new Map();
-  rows.forEach((row) => {
-    const branchKey = row.branch_id == null ? 'none' : String(row.branch_id);
-    if (!branches.has(branchKey)) {
-      branches.set(branchKey, {
-        // Administrator bir nechta kompaniyani birga ko'rgani uchun bir xil
-        // nomli filiallar ("Asosiy filial") aralashib ketmasin.
-        label:
-          row.branch_id == null
-            ? 'Hudud belgilanmagan'
-            : showCompanyName && row.company_name
-              ? `${row.company_name} · ${row.branch_name}`
-              : row.branch_name,
-        rows: [],
-        regions: new Map(),
-      });
-    }
-    const branch = branches.get(branchKey);
-    branch.rows.push(row);
-    const regionKey = row.region_id == null ? 'none' : String(row.region_id);
-    if (!branch.regions.has(regionKey)) {
-      branch.regions.set(regionKey, { label: row.region_name || 'Hudud belgilanmagan', rows: [] });
-    }
-    branch.regions.get(regionKey).rows.push(row);
-  });
-
-  const toggles = [];
-  const branchesHtml = [...branches.values()]
-    .map((branch, branchIndex) => {
-      const branchDetailId = `cash-region-branch-${branchIndex}`;
-      const branchToggleId = `${branchDetailId}-toggle`;
-      toggles.push([branchToggleId, branchDetailId]);
-
-      const regionsHtml = [...branch.regions.values()]
-        .map((region, regionIndex) => {
-          const regionDetailId = `${branchDetailId}-region-${regionIndex}`;
-          const regionToggleId = `${regionDetailId}-toggle`;
-          toggles.push([regionToggleId, regionDetailId]);
-          const registersHtml = region.rows
-            .map((row) =>
-              cashDetailRowHtml(
-                `${row.cash_register_name} · ${row.currency_name}`,
-                row.balance,
-                toUsd(row.balance, row.currency_id)
-              )
-            )
-            .join('');
-          return html`
-            <li class="compact-balance-row compact-balance-row-sub compact-balance-row-toggle" id="${regionToggleId}">
-              <span class="compact-balance-row-label">${region.label}</span>
-              <span class="compact-balance-row-amount">${groupTotal(region.rows)}</span>
-            </li>
-            <ul class="compact-balance-list compact-balance-sublist hidden" id="${regionDetailId}">${raw(registersHtml)}</ul>
-          `;
-        })
-        .join('');
-
-      // Filial ostidagi hududlar DARHOL ko'rinadi - "pul qaysi hududda" degan
-      // savolga javob aynan shu qatorda, uni yana bir marta bosib ochtirish
-      // ortiqcha. Faqat eng ichki daraja (qaysi kassada) yopiq turadi.
-      return html`
-        <li class="compact-balance-row compact-balance-row-toggle" id="${branchToggleId}">
-          <span class="compact-balance-row-label">${branch.label}</span>
-          <span class="compact-balance-row-amount">${groupTotal(branch.rows)}</span>
-        </li>
-        <ul class="compact-balance-list compact-balance-sublist" id="${branchDetailId}">${raw(regionsHtml)}</ul>
-      `;
-    })
-    .join('');
-
-  cashRegionListEl.innerHTML = branchesHtml;
-  toggles.forEach(([toggleId, detailId]) => {
-    document.getElementById(toggleId)?.addEventListener('click', (event) => {
-      // Hudud qatori Filial ro'yxatining ichida - bosilganda tashqi qatorni
-      // ham yopib yubormasligi uchun.
-      event.stopPropagation();
-      document.getElementById(detailId)?.classList.toggle('hidden');
-    });
-  });
-}
-
-async function loadDashboardBalances() {
-  if (!balanceEmptyEl) return;
-  const [allRows, rates, regionRows] = await Promise.all([
-    apiRequest('/api/cash-registers'),
-    fetchExchangeRates(),
-    apiRequest('/api/reports/cash-by-region').catch(() => []),
-  ]);
-  // Passiv kassa Dashboardda hech qaerda ko'rinmasin.
-  const rows = allRows.filter((r) => !r.is_passive);
-  const toUsd = buildUsdConverter(rates);
-
-  if (!rows.length) {
-    balanceEmptyEl.classList.remove('hidden');
-    dashboardCashBreakdownEl?.classList.add('hidden');
-    return;
-  }
-  balanceEmptyEl.classList.add('hidden');
-  dashboardCashBreakdownEl?.classList.remove('hidden');
-
-  // Bir nechta kompaniya ko'rinsa (Administrator) filial nomiga kompaniya
-  // nomi ham qo'shiladi.
-  const showCompanyName = new Set(regionRows.map((row) => String(row.company_id))).size > 1;
-  renderCashByRegion(regionRows, toUsd, showCompanyName);
-}
-
-// Dashboardning "Diqqat talab qiladi" bo'limi - statik qoldiq ro'yxatidan
-// ko'ra "bugun nimaga qarash kerak" degan savolga javob beradi. Uchta guruh,
-// har biri faqat topilgan narsa bo'lsagina ko'rsatiladi:
-//  1. Qoldig'i manfiy kassalar - eng shoshilinch (pul jismonan yetishmayapti
-//     degani, odatda hujjat ketma-ketligi noto'g'ri kiritilganidan).
-//  2. Eng katta haqdorlik/qarzdorlik - turli valyutadagi summalar
-//     taqqoslanishi uchun kompaniya valyutasiga o'girib saralanadi, lekin
-//     qatorda asl summa+valyuta ko'rsatiladi.
-//  3. Bugungi eng katta tranzaksiyalar - kunlik operativ nazorat uchun.
-// Uchalasi ham bo'sh bo'lsa - "Hammasi joyida" holati ko'rsatiladi.
-async function loadDashboardAttention() {
-  if (!dashboardAttentionListEl || !dashboardAttentionEmptyEl) return;
-  const [registers, counterpartyRows, transactions, rates, birthAlerts] = await Promise.all([
-    apiRequest('/api/cash-registers').catch(() => []),
-    apiRequest('/api/reports/counterparty-balances').catch(() => []),
-    apiRequest('/api/cash-transactions').catch(() => []),
-    fetchExchangeRates(),
-    apiRequest('/api/livestock-birth-alerts').catch(() => []),
-  ]);
-  const toUsd = buildUsdConverter(rates);
-  const groups = [];
-
-  if (birthAlerts.length) {
-    groups.push({
-      icon: 'usersRound',
-      tone: 'warning',
-      title: `${birthAlerts.length} ta qo'yning tug'ishi yaqin`,
-      rows: birthAlerts.map((row) => ({
-        label: `${row.ewe_tag} · ${row.animal_name} · ${livestockDateLabel(row.expected_birth_date)}`,
-        amount: row.days_left > 0 ? `${row.days_left} kun qoldi` : row.days_left === 0 ? 'Bugun' : `${-row.days_left} kun o'tdi`,
-        cls: row.days_left > 0 ? 'warning' : 'danger',
-      })),
-    });
-  }
-
-  const negativeRegisters = registers.filter((row) => !row.is_passive && Number(row.current_balance) < 0);
-  if (negativeRegisters.length) {
-    groups.push({
-      icon: 'wallet',
-      tone: 'danger',
-      title: `${negativeRegisters.length} ta kassa qoldig'i manfiy`,
-      rows: negativeRegisters.map((row) => ({
-        label: row.name,
-        amount: `${amountFormatter.format(row.current_balance)} ${row.currency_name}`,
-        cls: 'danger',
-      })),
-    });
-  }
-
-  const debtItems = [];
-  counterpartyRows.forEach((row) => {
-    const typeLabel = COUNTERPARTY_META[row.counterparty_type]?.label || row.counterparty_type;
-    if (Number(row.receivable) > 0) {
-      debtItems.push({
-        usd: toUsd(row.receivable, row.currency_id),
-        label: `${row.counterparty_name} (${typeLabel})`,
-        amount: `Haqdorlik: ${amountFormatter.format(row.receivable)} ${row.currency_name}`,
-      });
-    }
-    if (Number(row.payable) > 0) {
-      debtItems.push({
-        usd: toUsd(row.payable, row.currency_id),
-        label: `${row.counterparty_name} (${typeLabel})`,
-        amount: `Qarzdorlik: ${amountFormatter.format(row.payable)} ${row.currency_name}`,
-      });
-    }
-  });
-  debtItems.sort((a, b) => (b.usd ?? -Infinity) - (a.usd ?? -Infinity));
-  if (debtItems.length) {
-    groups.push({
-      icon: 'usersRound',
-      tone: 'warning',
-      title: 'Eng katta haqdorlik va qarzdorlik',
-      rows: debtItems.slice(0, 3),
-    });
-  }
-
-  const todayLabel = dateFormatter.format(new Date());
-  const todayTx = transactions
-    .filter((row) => dateFormatter.format(new Date(row.transaction_date)) === todayLabel)
-    .map((row) => ({ ...row, usd: toUsd(row.amount, row.currency_id) }))
-    .sort((a, b) => (b.usd ?? -Infinity) - (a.usd ?? -Infinity));
-  if (todayTx.length) {
-    groups.push({
-      icon: 'coin',
-      tone: 'info',
-      title: `Bugungi eng katta tranzaksiya${todayTx.length > 1 ? 'lar' : ''}`,
-      rows: todayTx.slice(0, 3).map((row) => ({
-        label: [row.counterparty_name, row.expense_name_name, row.note].filter(Boolean)[0] || row.cash_register_name,
-        amount: `${row.doc_type === 'kirim' ? '+' : '-'}${amountFormatter.format(row.amount)} ${row.currency_name}`,
-        cls: row.doc_type === 'kirim' ? 'success' : 'danger',
-      })),
-    });
-  }
-
-  if (!groups.length) {
-    dashboardAttentionListEl.classList.add('hidden');
-    dashboardAttentionListEl.innerHTML = '';
-    dashboardAttentionEmptyEl.classList.remove('hidden');
-    return;
-  }
-  dashboardAttentionEmptyEl.classList.add('hidden');
-  dashboardAttentionListEl.classList.remove('hidden');
-  dashboardAttentionListEl.innerHTML = groups
-    .map(
-      (group) => html`
-      <li class="attention-group">
-        <p class="attention-group-title">
-          <span class="attention-group-icon ${group.tone}">${ICONS[group.icon]}</span>
-          ${group.title}
-        </p>
-        <ul class="compact-balance-list">
-          ${group.rows.map(
-            (row) => html`
-            <li class="compact-balance-row">
-              <span class="compact-balance-row-label">${row.label}</span>
-              <span class="compact-balance-row-amount ${row.cls || ''}">${row.amount}</span>
-            </li>
-          `
-          )}
-        </ul>
-      </li>
-    `
-    )
-    .join('');
 }
 
 // Har bir turdagi qator (Kassa, Ombor qoldig'i, Debitorlik, Kreditorlik) bir
@@ -2068,8 +1937,786 @@ async function loadExchangeRates() {
     .join('');
 }
 
+// ---------- Dashboard: umumiy ko'rinish (KPI, grafiklar) ----------
+//
+// Hamma summalar kompaniya valyutasiga /api/exchange-rates kurslari bilan
+// o'giriladi (Kassalar qoldig'i bilan bir xil manba - ikki raqam mos qolsin).
+// Kursi yo'q valyutadagi summa yig'indiga qo'shilmaydi va kartada
+// "Kurs yo'q valyuta bor" belgisi chiqadi - noto'g'ri jami ko'rsatgandan
+// ko'ra shunisi halol. Grafiklar kutubxonasiz, qo'lda chizilgan SVG.
+
+const DASH_PERIOD_STORAGE_KEY = 'kassa.dashPeriodDays';
+const DASH_SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#6250d6'];
+const DASH_OTHER_COLOR = '#a9b8bd';
+const UZ_MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
+const UZ_MONTHS_SHORT = ['yan', 'fev', 'mar', 'apr', 'may', 'iyn', 'iyl', 'avg', 'sen', 'okt', 'noy', 'dek'];
+const UZ_WEEKDAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
+
+let dashPeriodDays = 30;
+try {
+  const saved = Number(localStorage.getItem(DASH_PERIOD_STORAGE_KEY));
+  if ([7, 30, 90, 365].includes(saved)) dashPeriodDays = saved;
+} catch (error) {
+  // localStorage yo'q - standart 30 kun.
+}
+let dashLastRender = null;
+let dashTips = [];
+let dashLoadSeq = 0;
+
+function dashIsoDate(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function dashParseIso(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function dashAddDays(date, days) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+function dashDayLabel(iso) {
+  const d = dashParseIso(iso);
+  return `${d.getDate()}-${UZ_MONTHS_SHORT[d.getMonth()]}`;
+}
+
+function dashCssVar(name, fallback) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+// O'qda va kartalarda ixcham summa: 950 / 12.5 ming / 3.4 mln / 1.2 mlrd.
+function dashCompactNumber(amount) {
+  const abs = Math.abs(amount);
+  const sign = amount < 0 ? '-' : '';
+  const trim = (n) => (n >= 100 ? Math.round(n).toString() : n.toFixed(1).replace(/\.0$/, ''));
+  let body;
+  if (abs >= 1e9) body = `${trim(abs / 1e9)} mlrd`;
+  else if (abs >= 1e6) body = `${trim(abs / 1e6)} mln`;
+  else if (abs >= 1e4) body = `${trim(abs / 1e3)} ming`;
+  else body = amountFormatter.format(Math.round(abs));
+  return { sign, body };
+}
+
+function dashCompact(amount) {
+  const { sign, body } = dashCompactNumber(amount);
+  const { prefix, suffix } = baseCurrencyDisplay();
+  return `${sign}${prefix}${body}${suffix}`;
+}
+
+function dashNiceMax(value) {
+  if (value <= 0) return 1;
+  const exp = 10 ** Math.floor(Math.log10(value));
+  const f = value / exp;
+  const nice = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10;
+  return nice * exp;
+}
+
+function dashTip(content) {
+  dashTips.push(content);
+  return dashTips.length - 1;
+}
+
+function dashTipHtml(title, rows) {
+  return html`
+    <p class="dash-tip-title">${title}</p>
+    ${rows.map(
+      (row) => html`
+        <p class="dash-tip-row">
+          ${row.color ? html`<i class="dash-tip-key" style="background:${row.color}"></i>` : ''}
+          <span>${row.label}</span><strong>${row.value}</strong>
+        </p>
+      `
+    )}
+  `;
+}
+
+function dashDelta(current, previous, upIsGood) {
+  if (!previous) return current ? html`<span class="dash-delta neutral">Yangi</span>` : '';
+  const pct = ((current - previous) / Math.abs(previous)) * 100;
+  if (!Number.isFinite(pct)) return '';
+  const up = pct >= 0;
+  const cls = Math.abs(pct) < 0.5 ? 'neutral' : up === upIsGood ? 'good' : 'bad';
+  const shown = Math.abs(pct) >= 1000 ? '999+' : Math.abs(pct).toFixed(Math.abs(pct) < 10 ? 1 : 0);
+  return html`<span class="dash-delta ${cls}">${up ? '↑' : '↓'} ${shown}%</span>`;
+}
+
+function dashSparkline(values, color) {
+  if (values.length < 2 || values.every((v) => v === values[0])) return '';
+  const w = 120;
+  const h = 34;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const pts = values.map((v, i) => [(i / (values.length - 1)) * w, h - 3 - ((v - min) / span) * (h - 6)]);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+  const area = `${line} L${w} ${h} L0 ${h} Z`;
+  return raw(`<svg class="dash-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <path d="${area}" fill="${color}" opacity="0.14"/>
+    <path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+  </svg>`);
+}
+
+// Kunlik qatorlarni davr bo'laklariga (kun / hafta / oy) yig'adi.
+function dashBuckets(fromIso, toIso, days) {
+  const from = dashParseIso(fromIso);
+  const to = dashParseIso(toIso);
+  const buckets = [];
+  if (days <= 31) {
+    for (let d = new Date(from); d <= to; d = dashAddDays(d, 1)) {
+      const iso = dashIsoDate(d);
+      buckets.push({ start: iso, end: iso, label: dashDayLabel(iso), title: `${d.getDate()}-${UZ_MONTHS[d.getMonth()]}, ${UZ_WEEKDAYS[d.getDay()]}` });
+    }
+  } else if (days <= 120) {
+    for (let d = new Date(from); d <= to; d = dashAddDays(d, 7)) {
+      const endDate = dashAddDays(d, 6) > to ? to : dashAddDays(d, 6);
+      const s = dashIsoDate(d);
+      const e = dashIsoDate(endDate);
+      buckets.push({ start: s, end: e, label: dashDayLabel(s), title: `${dashDayLabel(s)} – ${dashDayLabel(e)}` });
+    }
+  } else {
+    let d = new Date(from.getFullYear(), from.getMonth(), 1);
+    while (d <= to) {
+      const monthEnd = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+      const month = UZ_MONTHS[d.getMonth()];
+      buckets.push({
+        start: dashIsoDate(d < from ? from : d),
+        end: dashIsoDate(monthEnd > to ? to : monthEnd),
+        label: UZ_MONTHS_SHORT[d.getMonth()],
+        title: `${month[0].toUpperCase()}${month.slice(1)} ${d.getFullYear()}`,
+      });
+      d = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+    }
+  }
+  return buckets.map((b) => ({ ...b, kirim: 0, chiqim: 0 }));
+}
+
+// opts.full / opts.compact - summa formatlari (standart: kompaniya valyutasi).
+// Hisobotlardagi "Kassa oqimi" grafigi shu funksiyani o'z valyutasi bilan
+// chaqiradi.
+function renderDashFlowChart(container, buckets, opts = {}) {
+  const fmtFull = opts.full || formatUsd;
+  const fmtCompact = opts.compact || dashCompact;
+  const hasData = buckets.some((b) => b.kirim || b.chiqim);
+  if (!hasData) {
+    container.innerHTML = html`<div class="dash-empty-chart">Bu davrda kirim yoki chiqim yo'q.</div>`.toString();
+    return;
+  }
+  // Balandlik kartaga moslashadi (Dashboard ekranga to'liq sig'ishi uchun) -
+  // o'lchashdan oldin eski grafik olib tashlanadi, u o'lchamga ta'sir qilmasin.
+  container.innerHTML = '';
+  const width = Math.max(container.clientWidth || 640, 300);
+  const height = Math.max(100, container.clientHeight || 270);
+  const pad = { top: 14, right: 8, bottom: 28, left: 70 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+  const rawMax = Math.max(...buckets.map((b) => Math.max(b.kirim, b.chiqim)), 0);
+  const rawMin = Math.min(0, ...buckets.map((b) => b.kirim - b.chiqim));
+  const tickStep = dashNiceMax((rawMax - rawMin) / 4 || 1);
+  const maxVal = Math.max(tickStep, Math.ceil(rawMax / tickStep) * tickStep);
+  // Juda kichik manfiy sof oqim uchun butun bir manfiy qator qo'shilmaydi.
+  const minVal = rawMin < -tickStep * 0.15 ? Math.floor(rawMin / tickStep) * tickStep : 0;
+  const y = (v) => pad.top + ((maxVal - v) / (maxVal - minVal)) * plotH;
+  const band = plotW / buckets.length;
+  const barW = Math.max(2, Math.min(18, (band - 6) / 2));
+  const inColor = dashCssVar('--dash-in', '#16a34a');
+  const outColor = dashCssVar('--dash-out', '#e34948');
+  const netColor = dashCssVar('--dash-net', '#2a78d6');
+
+  const ticks = [];
+  for (let t = minVal; t <= maxVal + tickStep / 2; t += tickStep) ticks.push(Math.abs(t) < tickStep / 1e6 ? 0 : t);
+  const grid = ticks
+    .map(
+      (t) => `<line x1="${pad.left}" x2="${width - pad.right}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" class="${Math.abs(t) < 1e-9 ? 'dash-axis-zero' : 'dash-gridline'}"/>
+      <text x="${pad.left - 10}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end" class="dash-axis-text">${escapeHtml(fmtCompact(t))}</text>`
+    )
+    .join('');
+
+  // Barcha yorliqlar sig'maydi - har n-chisini ko'rsatamiz.
+  const labelEvery = Math.ceil(buckets.length / Math.max(1, Math.floor(plotW / 56)));
+  const zeroY = y(0);
+  const roundedBar = (x, top, w, color) => {
+    const h = zeroY - top;
+    if (h < 0.5) return '';
+    const r = Math.min(4, w / 2, h);
+    return `<path d="M${x.toFixed(1)} ${zeroY.toFixed(1)} V${(top + r).toFixed(1)} Q${x.toFixed(1)} ${top.toFixed(1)} ${(x + r).toFixed(1)} ${top.toFixed(1)} H${(x + w - r).toFixed(1)} Q${(x + w).toFixed(1)} ${top.toFixed(1)} ${(x + w).toFixed(1)} ${(top + r).toFixed(1)} V${zeroY.toFixed(1)} Z" fill="${color}"/>`;
+  };
+
+  let bands = '';
+  let bars = '';
+  let hits = '';
+  let labels = '';
+  const netPts = [];
+  buckets.forEach((b, i) => {
+    const x0 = pad.left + band * i;
+    const cx = x0 + band / 2;
+    bands += `<rect class="dash-band" data-band="${i}" x="${x0.toFixed(1)}" y="${pad.top}" width="${band.toFixed(1)}" height="${plotH}" rx="6"/>`;
+    bars += roundedBar(cx - barW - 1, y(b.kirim), barW, inColor);
+    bars += roundedBar(cx + 1, y(b.chiqim), barW, outColor);
+    netPts.push([cx, y(b.kirim - b.chiqim)]);
+    const tipId = dashTip(
+      dashTipHtml(b.title, [
+        { label: 'Kirim', value: fmtFull(b.kirim), color: inColor },
+        { label: 'Chiqim', value: fmtFull(b.chiqim), color: outColor },
+        { label: 'Sof oqim', value: fmtFull(b.kirim - b.chiqim), color: netColor },
+      ])
+    );
+    hits += `<rect data-tip="${tipId}" data-hover-band="${i}" x="${x0.toFixed(1)}" y="${pad.top}" width="${band.toFixed(1)}" height="${plotH}" fill="transparent"/>`;
+    if (i % labelEvery === 0) {
+      labels += `<text x="${cx.toFixed(1)}" y="${height - 8}" text-anchor="middle" class="dash-axis-text">${escapeHtml(b.label)}</text>`;
+    }
+  });
+  const netPath = netPts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+  const netDots =
+    buckets.length <= 31
+      ? netPts.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4" fill="${netColor}" stroke="#fff" stroke-width="2"/>`).join('')
+      : '';
+
+  container.innerHTML = `<svg class="dash-svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Pul oqimi grafigi">
+    ${grid}
+    <g>${bands}</g>
+    <g>${bars}</g>
+    <path d="${netPath}" fill="none" stroke="${netColor}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    ${netDots}
+    ${labels}
+    ${hits}
+  </svg>`;
+}
+
+function renderDashDonut(container, items, total) {
+  if (!items.length || total <= 0) {
+    container.innerHTML = html`<div class="dash-empty-chart">Kassada qoldiq yo'q.</div>`.toString();
+    return;
+  }
+  const size = 176;
+  const r = 70;
+  const stroke = 22;
+  const c = 2 * Math.PI * r;
+  const gap = items.length > 1 ? 3 : 0;
+  let offset = 0;
+  const segs = items
+    .map((item) => {
+      const len = (item.value / total) * c;
+      const dash = Math.max(0.5, len - gap);
+      const tipId = dashTip(
+        dashTipHtml(item.label, [
+          { label: 'Qoldiq', value: formatUsd(item.value), color: item.color },
+          { label: 'Ulushi', value: `${((item.value / total) * 100).toFixed(1)}%` },
+        ])
+      );
+      const seg = `<circle class="dash-donut-seg" data-tip="${tipId}" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${item.color}" stroke-width="${stroke}"
+        stroke-dasharray="${dash.toFixed(2)} ${(c - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"/>`;
+      offset += len;
+      return seg;
+    })
+    .join('');
+  container.innerHTML = html`
+    <div class="dash-donut-wrap">
+      <div class="dash-donut">
+        ${raw(`<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="Kassa tarkibi">
+          <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="${stroke}"/>
+          <g transform="rotate(-90 ${size / 2} ${size / 2})">${segs}</g>
+        </svg>`)}
+        <div class="dash-donut-center">
+          <span>Jami</span>
+          <strong>${dashCompact(total)}</strong>
+        </div>
+      </div>
+      <ul class="dash-donut-legend">
+        ${items.map(
+          (item) => html`
+            <li>
+              <i class="dash-key" style="background:${item.color}"></i>
+              <span class="dash-donut-label" title="${item.label}">${item.label}</span>
+              <span class="dash-donut-value">${dashCompact(item.value)}</span>
+              <span class="dash-donut-pct">${((item.value / total) * 100).toFixed(0)}%</span>
+            </li>
+          `
+        )}
+      </ul>
+    </div>
+  `.toString();
+}
+
+function renderDashBars(container, items, color, emptyText) {
+  if (!items.length) {
+    container.innerHTML = html`<div class="dash-empty-chart">${emptyText}</div>`.toString();
+    return;
+  }
+  const max = Math.max(...items.map((i) => i.value));
+  const total = items.reduce((s, i) => s + i.value, 0);
+  container.innerHTML = html`
+    <ul class="dash-bars">
+      ${items.map((item) => {
+        const tipId = dashTip(
+          dashTipHtml(item.label, [
+            { label: 'Summa', value: formatUsd(item.value), color },
+            { label: 'Ulushi', value: `${((item.value / total) * 100).toFixed(1)}%` },
+            { label: 'Hujjatlar', value: `${item.count} ta` },
+          ])
+        );
+        return html`
+          <li class="dash-bar-row" data-tip="${tipId}">
+            <div class="dash-bar-top">
+              <span class="dash-bar-label">${item.label}</span>
+              <span class="dash-bar-value">${dashCompact(item.value)}<small>${((item.value / total) * 100).toFixed(0)}%</small></span>
+            </div>
+            <div class="dash-bar-track">
+              <div class="dash-bar-fill" style="width:${Math.max(1.5, (item.value / max) * 100).toFixed(1)}%;background:${color}"></div>
+            </div>
+          </li>
+        `;
+      })}
+    </ul>
+  `.toString();
+}
+
+function dashTopWithOther(entries, limit) {
+  const sorted = [...entries].sort((a, b) => b.value - a.value);
+  if (sorted.length <= limit) return sorted;
+  const head = sorted.slice(0, limit - 1);
+  const rest = sorted.slice(limit - 1);
+  head.push({
+    label: `Boshqa (${rest.length})`,
+    value: rest.reduce((s, e) => s + e.value, 0),
+    count: rest.reduce((s, e) => s + (e.count || 0), 0),
+    isOther: true,
+  });
+  return head;
+}
+
+function renderDashDebts(container, counterpartyRows, conv) {
+  let receivable = 0;
+  let payable = 0;
+  const recv = new Map();
+  const pay = new Map();
+  counterpartyRows.forEach((row) => {
+    const typeLabel = COUNTERPARTY_META[row.counterparty_type]?.label || row.counterparty_type;
+    const key = `${row.counterparty_type}:${row.counterparty_id ?? row.counterparty_name}`;
+    const add = (map, value) => {
+      const cur = map.get(key) || { label: row.counterparty_name, type: typeLabel, value: 0 };
+      cur.value += value;
+      map.set(key, cur);
+    };
+    const r = Number(row.receivable) > 0 ? conv(row.receivable, row.currency_id) : 0;
+    const p = Number(row.payable) > 0 ? conv(row.payable, row.currency_id) : 0;
+    if (r) {
+      receivable += r;
+      add(recv, r);
+    }
+    if (p) {
+      payable += p;
+      add(pay, p);
+    }
+  });
+  if (!receivable && !payable) {
+    container.innerHTML = html`<div class="dash-empty-chart">Ochiq hisob-kitob yo'q.</div>`.toString();
+    return;
+  }
+  const total = receivable + payable;
+  const recvPct = (receivable / total) * 100;
+  const top = (map) => [...map.values()].sort((a, b) => b.value - a.value).slice(0, 3);
+  const list = (rows, cls) =>
+    rows.length
+      ? html`<ul class="dash-debt-list">
+          ${rows.map(
+            (row) => html`<li>
+              <span class="dash-avatar ${cls}">${(row.label || '?').trim().charAt(0).toUpperCase()}</span>
+              <span class="dash-debt-name">${row.label}<small>${row.type}</small></span>
+              <span class="dash-debt-amount">${dashCompact(row.value)}</span>
+            </li>`
+          )}
+        </ul>`
+      : html`<p class="dash-debt-none">Yo'q</p>`;
+  container.innerHTML = html`
+    <div class="dash-debt-totals">
+      <div>
+        <span class="dash-debt-cap"><i class="dash-key dash-key-in"></i>Bizga qarzdor</span>
+        <strong>${dashCompact(receivable)}</strong>
+      </div>
+      <div class="align-right">
+        <span class="dash-debt-cap"><i class="dash-key dash-key-out"></i>Biz qarzdormiz</span>
+        <strong>${dashCompact(payable)}</strong>
+      </div>
+    </div>
+    <div class="dash-seg">
+      ${receivable ? html`<div class="dash-seg-part in" style="width:${recvPct.toFixed(2)}%"></div>` : ''}
+      ${payable ? html`<div class="dash-seg-part out" style="width:${(100 - recvPct).toFixed(2)}%"></div>` : ''}
+    </div>
+    <div class="dash-debt-cols">
+      <div><p class="dash-debt-head">Eng katta haqdorlik</p>${list(top(recv), 'in')}</div>
+      <div><p class="dash-debt-head">Eng katta qarzdorlik</p>${list(top(pay), 'out')}</div>
+    </div>
+  `.toString();
+}
+
+function renderDashRecent(listEl, rows) {
+  if (!rows.length) {
+    listEl.innerHTML = html`<li class="dash-empty-chart">Bu davrda operatsiya yo'q.</li>`.toString();
+    return;
+  }
+  listEl.innerHTML = rows
+    .map((row) => {
+      const isIn = row.doc_type === 'kirim';
+      const title = row.counterparty_name || row.expense_name_name || row.category || row.cash_register_name;
+      return html`
+        <li class="dash-recent-row">
+          <span class="dash-recent-icon ${isIn ? 'in' : 'out'}">${isIn ? ICONS.kirim : ICONS.chiqim}</span>
+          <span class="dash-recent-main">
+            <span class="dash-recent-title">${title}</span>
+            <span class="dash-recent-sub">${row.category} · ${row.cash_register_name}${row.note ? ` · ${row.note}` : ''}</span>
+          </span>
+          <span class="dash-recent-side">
+            <span class="dash-recent-amount ${isIn ? 'in' : 'out'}">${isIn ? '+' : '−'}${amountFormatter.format(row.amount)} ${row.currency_name}</span>
+            <span class="dash-recent-date">${dashDayLabel(row.day)}</span>
+          </span>
+        </li>
+      `;
+    })
+    .join('');
+}
+
+function renderDashHero() {
+  const now = new Date();
+  const hour = now.getHours();
+  const greet = hour < 5 ? 'Xayrli tun' : hour < 11 ? 'Xayrli tong' : hour < 17 ? 'Xayrli kun' : hour < 22 ? 'Xayrli kech' : 'Xayrli tun';
+  const name = (currentUserNameEl?.textContent || '').trim();
+  const first = name && name !== 'Anonim' ? name.split(/\s+/)[0] : '';
+  const dateEl = document.getElementById('dash-date');
+  const greetEl = document.getElementById('dash-greeting');
+  const companyEl = document.getElementById('dash-company');
+  if (dateEl) dateEl.textContent = `${UZ_WEEKDAYS[now.getDay()]}, ${now.getDate()}-${UZ_MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+  if (greetEl) greetEl.textContent = first ? `${greet}, ${first}!` : `${greet}!`;
+  if (companyEl) {
+    const parts = [currentProfile?.company_name, currentProfile?.branch_name, currentProfile?.region_name].filter(Boolean);
+    companyEl.textContent = parts.length ? parts.join(' · ') : 'Biznesingizning bugungi holati';
+  }
+}
+
+function renderDashKpis(k) {
+  const el = document.getElementById('dash-kpis');
+  if (!el) return;
+  const inColor = dashCssVar('--dash-in', '#16a34a');
+  const outColor = dashCssVar('--dash-out', '#e34948');
+  const netColor = dashCssVar('--dash-net', '#2a78d6');
+  const missing = k.missingRate
+    ? html`<span class="dash-kpi-warn" title="Ba'zi valyutalarning kursi kiritilmagan - ular jamiga qo'shilmadi">Kurs yo'q valyuta bor</span>`
+    : '';
+  const prevLabel = `Oldingi ${dashPeriodDays} kun`;
+  const tiles = [
+    { label: 'Kirim', icon: 'kirim', value: k.kirim, prev: k.prevKirim, up: true, color: inColor, series: k.kirimSeries, tone: 'in' },
+    { label: 'Chiqim', icon: 'chiqim', value: k.chiqim, prev: k.prevChiqim, up: false, color: outColor, series: k.chiqimSeries, tone: 'out' },
+    { label: 'Sof oqim', icon: 'coin', value: k.kirim - k.chiqim, prev: k.prevKirim - k.prevChiqim, up: true, color: netColor, series: k.netSeries, tone: 'net' },
+  ];
+  el.innerHTML = html`
+    <div class="dash-kpi dash-kpi-hero">
+      <div class="dash-kpi-head">
+        <span class="dash-kpi-icon">${ICONS.wallet}</span>
+        <span class="dash-kpi-label">Kassalardagi pul</span>
+        <span class="dash-chip-mark" aria-hidden="true"></span>
+      </div>
+      <p class="dash-kpi-value">${formatUsd(k.cashTotal)}</p>
+      <p class="dash-kpi-foot">
+        <span class="dash-hero-change">${k.cashChange >= 0 ? '↑' : '↓'} ${dashCompact(Math.abs(k.cashChange))}</span>
+        <span>davr boshidan · ${k.registerCount} ta kassa</span>
+        ${missing}
+      </p>
+      ${dashSparkline(k.balanceSeries, '#ffffff')}
+    </div>
+    ${tiles.map(
+      (t) => html`
+        <div class="dash-kpi">
+          <div class="dash-kpi-head">
+            <span class="dash-kpi-icon ${t.tone}">${ICONS[t.icon]}</span>
+            <span class="dash-kpi-label">${t.label}</span>
+            ${dashDelta(t.value, t.prev, t.up)}
+          </div>
+          <p class="dash-kpi-value">${dashCompact(t.value)}</p>
+          <p class="dash-kpi-foot"><span>${prevLabel}: ${dashCompact(t.prev)}</span></p>
+          ${dashSparkline(t.series, t.color)}
+        </div>
+      `
+    )}
+    <div class="dash-kpi">
+      <div class="dash-kpi-head">
+        <span class="dash-kpi-icon sale">${ICONS.tag}</span>
+        <span class="dash-kpi-label">Savdo</span>
+        ${dashDelta(k.sales, k.prevSales, true)}
+      </div>
+      <p class="dash-kpi-value">${dashCompact(k.sales)}</p>
+      <p class="dash-kpi-foot"><span>${k.salesCount} ta savdo · foyda ${dashCompact(k.salesProfit)}</span></p>
+      ${dashSparkline(k.salesSeries, '#6250d6')}
+    </div>
+  `.toString();
+}
+
+function drawDashboard() {
+  const d = dashLastRender;
+  if (!d) return;
+  dashTips = [];
+  const flowEl = document.getElementById('dash-flow-chart');
+  if (flowEl) renderDashFlowChart(flowEl, d.buckets);
+  const donutEl = document.getElementById('dash-cash-donut');
+  if (donutEl) renderDashDonut(donutEl, d.donutItems, d.donutTotal);
+  const expEl = document.getElementById('dash-expense-bars');
+  if (expEl) renderDashBars(expEl, d.expenseItems, dashCssVar('--dash-out', '#e34948'), "Bu davrda chiqim yo'q.");
+  const incEl = document.getElementById('dash-income-bars');
+  if (incEl) renderDashBars(incEl, d.incomeItems, dashCssVar('--dash-in', '#16a34a'), "Bu davrda kirim yo'q.");
+  const debtEl = document.getElementById('dash-debts');
+  if (debtEl) renderDashDebts(debtEl, d.counterpartyRows, d.conv);
+  const recentEl = document.getElementById('dash-recent');
+  if (recentEl) renderDashRecent(recentEl, d.recent);
+}
+
+async function loadDashboardOverview() {
+  const seq = ++dashLoadSeq;
+  renderDashHero();
+  document.querySelectorAll('.dash-period-btn').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.days) === dashPeriodDays);
+  });
+  const days = dashPeriodDays;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const from = dashAddDays(today, -(days - 1));
+  const prevFrom = dashAddDays(from, -days);
+  const toIso = dashIsoDate(today);
+  const fromIso = dashIsoDate(from);
+  const prevFromIso = dashIsoDate(prevFrom);
+
+  const [overview, rates, regionRows, counterpartyRows] = await Promise.all([
+    apiRequest(`/api/dashboard/overview?from=${fromIso}&to=${toIso}&prevFrom=${prevFromIso}`),
+    fetchExchangeRates(),
+    apiRequest('/api/reports/cash-by-region').catch(() => []),
+    apiRequest('/api/reports/counterparty-balances').catch(() => []),
+  ]);
+  if (seq !== dashLoadSeq) return;
+  const toUsd = buildUsdConverter(rates);
+  let missingRate = false;
+  const conv = (amount, currencyId) => {
+    const v = toUsd(amount, currencyId);
+    if (v == null) {
+      if (Number(amount)) missingRate = true;
+      return 0;
+    }
+    return v;
+  };
+
+  // Kassa jami va tarkibi (hudud bo'yicha).
+  let cashTotal = 0;
+  const byRegion = new Map();
+  const branchCount = new Set(regionRows.filter((r) => r.branch_id != null).map((r) => r.branch_id)).size;
+  regionRows.forEach((row) => {
+    const v = conv(row.balance, row.currency_id);
+    cashTotal += v;
+    const label =
+      row.region_id == null
+        ? 'Hudud belgilanmagan'
+        : branchCount > 1 && row.branch_name
+          ? `${row.region_name} · ${row.branch_name}`
+          : row.region_name;
+    byRegion.set(label, (byRegion.get(label) || 0) + v);
+  });
+  const registerCount = new Set(regionRows.map((r) => r.cash_register_id)).size;
+  const positiveRegions = [...byRegion].filter(([, v]) => v > 0).map(([label, value]) => ({ label, value }));
+  const donutItems = dashTopWithOther(positiveRegions, 6).map((item, i) => ({
+    ...item,
+    color: item.isOther ? DASH_OTHER_COLOR : DASH_SERIES[i % DASH_SERIES.length],
+  }));
+  const donutTotal = donutItems.reduce((s, i) => s + i.value, 0);
+
+  // Davr va oldingi davr oqimi.
+  const buckets = dashBuckets(fromIso, toIso, days);
+  const bucketIndex = (day) => buckets.findIndex((b) => day >= b.start && day <= b.end);
+  let kirim = 0;
+  let chiqim = 0;
+  let prevKirim = 0;
+  let prevChiqim = 0;
+  overview.daily.forEach((row) => {
+    const k = conv(row.kirim, row.currency_id);
+    const c = conv(row.chiqim, row.currency_id);
+    if (row.day < fromIso) {
+      prevKirim += k;
+      prevChiqim += c;
+      return;
+    }
+    kirim += k;
+    chiqim += c;
+    const idx = bucketIndex(row.day);
+    if (idx >= 0) {
+      buckets[idx].kirim += k;
+      buckets[idx].chiqim += c;
+    }
+  });
+
+  // Kassa qoldig'i trendi: hozirgi jamidan keyingi bo'laklarning sof oqimini
+  // ayirib, har bir bo'lak OXIRIDAGI qoldiq tiklanadi. Bu taxminiy (kassa
+  // boshlang'ich qoldig'i hujjatlari oqimga kirmaydi), faqat yo'nalish uchun.
+  const balanceSeries = [];
+  let running = cashTotal;
+  for (let i = buckets.length - 1; i >= 0; i -= 1) {
+    balanceSeries.unshift(running);
+    running -= buckets[i].kirim - buckets[i].chiqim;
+  }
+  balanceSeries.unshift(running);
+  const cashChange = cashTotal - running;
+
+  let sales = 0;
+  let salesProfit = 0;
+  let salesCount = 0;
+  let prevSales = 0;
+  const salesSeries = buckets.map(() => 0);
+  overview.sales.forEach((row) => {
+    const v = conv(row.amount, row.currency_id);
+    if (row.day < fromIso) {
+      prevSales += v;
+      return;
+    }
+    sales += v;
+    salesProfit += conv(row.profit, row.currency_id);
+    salesCount += row.count;
+    const idx = bucketIndex(row.day);
+    if (idx >= 0) salesSeries[idx] += v;
+  });
+
+  const catMap = { kirim: new Map(), chiqim: new Map() };
+  overview.categories.forEach((row) => {
+    const map = catMap[row.doc_type];
+    if (!map) return;
+    const cur = map.get(row.category) || { label: row.category, value: 0, count: 0 };
+    cur.value += conv(row.total, row.currency_id);
+    cur.count += row.count;
+    map.set(row.category, cur);
+  });
+  const catItems = (map) => dashTopWithOther([...map.values()].filter((i) => i.value > 0), 6);
+
+  renderDashKpis({
+    cashTotal,
+    cashChange,
+    missingRate,
+    registerCount,
+    balanceSeries,
+    kirim,
+    chiqim,
+    prevKirim,
+    prevChiqim,
+    kirimSeries: buckets.map((b) => b.kirim),
+    chiqimSeries: buckets.map((b) => b.chiqim),
+    netSeries: buckets.map((b) => b.kirim - b.chiqim),
+    sales,
+    prevSales,
+    salesProfit,
+    salesCount,
+    salesSeries,
+  });
+
+  const flowSub = document.getElementById('dash-flow-sub');
+  if (flowSub) {
+    const unit = days <= 31 ? 'kunlik' : days <= 120 ? 'haftalik' : 'oylik';
+    flowSub.textContent = `Oxirgi ${days} kun, ${unit} · ichki o'tkazma va konvertatsiyasiz`;
+  }
+
+  dashLastRender = {
+    buckets,
+    donutItems,
+    donutTotal,
+    expenseItems: catItems(catMap.chiqim),
+    incomeItems: catItems(catMap.kirim),
+    counterpartyRows,
+    conv,
+    recent: overview.recent,
+  };
+  drawDashboard();
+}
+
+// Grafik tooltip'i butun sahifa uchun bitta: Dashboard va Hisobotlardagi
+// grafiklar uchun ham ishlaydi. Tooltip matnlari grafik konteynerining
+// `_tips` massivida (data-tip-scope), bo'lmasa Dashboard'ning dashTips'ida.
+function initChartTooltips() {
+  const tooltip = document.getElementById('dash-tooltip');
+  if (!tooltip || tooltip.dataset.wired) return;
+  tooltip.dataset.wired = '1';
+  // Dashboard paneli yashiringanda tooltip ham ko'rinmay qolmasligi uchun
+  // u body'ga ko'chiriladi (position: fixed).
+  document.body.appendChild(tooltip);
+
+  let activeBandEl = null;
+  const setBand = (el) => {
+    if (activeBandEl === el) return;
+    activeBandEl?.classList.remove('active');
+    activeBandEl = el;
+    activeBandEl?.classList.add('active');
+  };
+  const hide = () => {
+    if (tooltip.classList.contains('hidden')) return;
+    tooltip.classList.add('hidden');
+    tooltip.dataset.current = '';
+    setBand(null);
+  };
+
+  document.addEventListener('pointermove', (event) => {
+    const target = event.target.closest?.('[data-tip]');
+    if (!target) {
+      hide();
+      return;
+    }
+    const scope = target.closest('[data-tip-scope]');
+    const tips = scope?._tips || dashTips;
+    const content = tips[Number(target.dataset.tip)];
+    if (content == null) return;
+    const key = `${scope ? scope.id : 'dash'}:${target.dataset.tip}`;
+    if (tooltip.dataset.current !== key) {
+      tooltip.innerHTML = String(content);
+      tooltip.dataset.current = key;
+    }
+    const band = target.dataset.hoverBand;
+    setBand(band != null ? target.closest('svg')?.querySelector(`.dash-band[data-band="${band}"]`) : null);
+    tooltip.classList.remove('hidden');
+    const rect = tooltip.getBoundingClientRect();
+    let left = event.clientX + 16;
+    let top = event.clientY + 16;
+    if (left + rect.width > window.innerWidth - 8) left = event.clientX - rect.width - 16;
+    if (top + rect.height > window.innerHeight - 8) top = event.clientY - rect.height - 16;
+    tooltip.style.left = `${Math.max(8, left)}px`;
+    tooltip.style.top = `${Math.max(8, top)}px`;
+  });
+  document.addEventListener('pointerleave', hide);
+  window.addEventListener('blur', hide);
+}
+
+function initDashboardInteractions() {
+  initChartTooltips();
+  const panel = document.getElementById('view-dashboard');
+  if (!panel || panel.dataset.wired) return;
+  panel.dataset.wired = '1';
+
+  document.getElementById('dash-period')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('.dash-period-btn');
+    if (!btn) return;
+    dashPeriodDays = Number(btn.dataset.days);
+    try {
+      localStorage.setItem(DASH_PERIOD_STORAGE_KEY, String(dashPeriodDays));
+    } catch (error) {
+      // e'tiborsiz
+    }
+    loadDashboardOverview().catch((error) => console.error('Dashboard overview:', error));
+  });
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (panel.classList.contains('active')) drawDashboard();
+      // Hisobotdagi Kassa oqimi grafigi ham kenglikka moslashadi.
+      if (cashflowChartEl?.offsetParent && cashflowChartEl.childElementCount) renderCashFlowForSelectedCurrency();
+    }, 150);
+  });
+}
+
 async function refreshDashboard() {
-  await Promise.all([loadDashboardBalances(), loadDashboardAttention()]);
+  initDashboardInteractions();
+  await loadDashboardOverview().catch((error) => console.error('Dashboard overview:', error));
 }
 
 // ---------- Hisobotlar: Vaqt bo'yicha (kunlik/oylik) kassa oqimi ----------
@@ -2138,31 +2785,31 @@ function cashFlowPeriodLabel(period, granularity) {
   return `${month}.${date.getFullYear()}`;
 }
 
-function renderCashFlowChart(points, granularity) {
+// Dashboard'dagi "Pul oqimi" grafigi bilan bir xil chizma (ustunlar + sof
+// oqim chizig'i + tooltip), faqat summalar tanlangan valyutada.
+function renderCashFlowChart(points, granularity, currencyName = '') {
   if (!cashflowChartEl) return;
   if (!points.length) {
     cashflowChartEl.innerHTML = '';
     return;
   }
-  const maxValue = Math.max(1, ...points.map((p) => Math.max(Number(p.kirimTotal), Number(p.chiqimTotal))));
-  const maxBarHeight = 160;
-  cashflowChartEl.innerHTML = points
-    .map((p) => {
-      const kirim = Number(p.kirimTotal);
-      const chiqim = Number(p.chiqimTotal);
-      const kirimHeight = Math.max(2, Math.round((kirim / maxValue) * maxBarHeight));
-      const chiqimHeight = Math.max(2, Math.round((chiqim / maxValue) * maxBarHeight));
-      return html`
-        <div class="cashflow-bar-group" title="Kirim: ${amountFormatter.format(kirim)} · Chiqim: ${amountFormatter.format(chiqim)}">
-          <div class="cashflow-bars">
-            <div class="cashflow-bar kirim" style="height:${kirimHeight}px"></div>
-            <div class="cashflow-bar chiqim" style="height:${chiqimHeight}px"></div>
-          </div>
-          <span class="cashflow-bar-label">${cashFlowPeriodLabel(p.period, granularity)}</span>
-        </div>
-      `;
-    })
-    .join('');
+  const buckets = points.map((p) => {
+    const label = cashFlowPeriodLabel(p.period, granularity);
+    return { label, title: label, kirim: Number(p.kirimTotal), chiqim: Number(p.chiqimTotal) };
+  });
+  const suffix = currencyName ? ` ${currencyName}` : '';
+  const savedTips = dashTips;
+  dashTips = [];
+  renderDashFlowChart(cashflowChartEl, buckets, {
+    full: (v) => `${amountFormatter.format(v)}${suffix}`,
+    compact: (v) => {
+      const { sign, body } = dashCompactNumber(v);
+      return `${sign}${body}`;
+    },
+  });
+  cashflowChartEl._tips = dashTips;
+  cashflowChartEl.dataset.tipScope = '1';
+  dashTips = savedTips;
 }
 
 function renderCashFlowForSelectedCurrency() {
@@ -2172,7 +2819,7 @@ function renderCashFlowForSelectedCurrency() {
   const points = entry ? entry.points : [];
   const granularity = cashflowGranularityFilterEl?.value || 'month';
 
-  renderCashFlowChart(points, granularity);
+  renderCashFlowChart(points, granularity, entry?.currencyName || '');
 
   renderList(cashflowTableListEl, cashflowEmptyEl, points, (row) => {
     const kirim = Number(row.kirimTotal);
@@ -2262,10 +2909,16 @@ function switchReportsTab(reportTab) {
   reportsSubtabsEl?.querySelectorAll('.doc-type-card').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.report === reportTab);
   });
+  // Sarlavhada umumiy "Hisobot" emas, tanlangan hisobot nomi ko'rinadi.
+  const reportsTitleEl = document.querySelector('#view-reports .documents-main-header .section-subtitle');
+  const activeReportBtn = reportsSubtabsEl?.querySelector(`.doc-type-card[data-report="${reportTab}"]`);
+  if (reportsTitleEl && activeReportBtn) reportsTitleEl.textContent = activeReportBtn.textContent.trim();
   reportsBalancePanelEl?.classList.toggle('hidden', reportTab !== 'balance');
   reportsCashflowPanelEl?.classList.toggle('hidden', reportTab !== 'cashflow');
   reportsOtherPanelEl?.classList.toggle('hidden', reportTab !== 'other');
   reportsLivestockPanelEl?.classList.toggle('hidden', reportTab !== 'livestock');
+  reportsBreedingPanelEl?.classList.toggle('hidden', reportTab !== 'breeding');
+  reportsAnimalsPanelEl?.classList.toggle('hidden', reportTab !== 'animals');
   reportsProductLedgerPanelEl?.classList.toggle('hidden', reportTab !== 'product-ledger');
   reportsCashLedgerPanelEl?.classList.toggle('hidden', reportTab !== 'cash-ledger');
 
@@ -2275,6 +2928,10 @@ function switchReportsTab(reportTab) {
     loadCashFlowTimeline();
   } else if (reportTab === 'livestock') {
     loadLivestockBatchesReport();
+  } else if (reportTab === 'breeding') {
+    loadLivestockBreedingReport();
+  } else if (reportTab === 'animals') {
+    loadLivestockAnimalsReport();
   } else if (reportTab === 'product-ledger') {
     loadProductLedger();
   } else if (reportTab === 'cash-ledger') {
@@ -2336,6 +2993,13 @@ const RESOURCE_CONFIG = {
   regions: {
     label: 'Hudud',
     parents: [{ key: 'parentId', dbKey: 'parent_id', label: 'Filial', source: 'branches' }],
+  },
+  // Partiya - guruh: o'z formasi (renderLivestockBatchFormFields), bosh soni va
+  // summasi Hayvon kirimi hujjatlaridan yig'iladi.
+  'livestock-batches': {
+    label: 'Partiyalar',
+    isLivestockBatch: true,
+    parents: [],
   },
   'livestock-animals': {
     label: 'Hayvonlar',
@@ -2498,7 +3162,7 @@ const DATA_CATEGORIES = [
   { key: 'investors', label: 'Investorlar', resources: ['investors'] },
   { key: 'fixed-assets', label: 'Asosiy vositalar', resources: ['fixed-asset-types', 'fixed-assets'] },
   { key: 'products', label: 'Mahsulotlar', resources: ['product-types', 'brands', 'units', 'products'] },
-  { key: 'livestock', label: 'Chorvachilik', resources: ['livestock-animals'] },
+  { key: 'livestock', label: 'Chorvachilik', resources: ['livestock-batches', 'livestock-animals'] },
   { key: 'users', label: 'Foydalanuvchilar', resources: ['users'] },
   { key: 'tg-accounts', label: 'Tg Account', resources: ['tg-accounts'] },
 ];
@@ -3301,13 +3965,21 @@ async function openDataForm(row) {
     await renderCurrencyRateFormFields(row);
   } else if (config.isTgAccount) {
     await renderTgAccountFormFields(row);
+  } else if (config.isLivestockBatch) {
+    await renderLivestockBatchFormFields(row);
   } else {
     await renderLookupFormFields(config, row);
+    // Maxsus raqamni dastur beradi, foydalanuvchi xohlasa o'zgartiradi.
+    if (activeResource === 'livestock-animals' && !row) {
+      const tagInput = dataFormFieldsEl.querySelector('#data-field-tagNumber');
+      if (tagInput && !tagInput.value) tagInput.value = (await apiRequest('/api/livestock-animals-next-tag')).tagNumber;
+    }
   }
 }
 
 function collectFormPayload(config) {
   if (config.isCurrencyRate) return collectCurrencyRatePayload();
+  if (config.isLivestockBatch) return collectLivestockBatchPayload();
   if (config.isTgAccount) {
     return {
       telegramFirstName: dataFormFieldsEl.querySelector('#data-field-tg-first-name').value.trim(),
@@ -3442,6 +4114,18 @@ function getRowMeta(config, row) {
   }
   if (activeResource === 'cash-registers') {
     return [row.currency_name, row.type_name, `Qoldiq: ${amountFormatter.format(row.current_balance)}`]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  if (activeResource === 'livestock-batches') {
+    return [
+      row.status === 'closed' ? 'Yopilgan' : null,
+      `${row.remaining_head_count}/${row.head_count} bosh`,
+      `${amountFormatter.format(row.purchase_amount)} ${row.currency_name}`,
+      row.warehouse_name,
+      LIVESTOCK_BATCH_TYPE_LABELS[row.batch_type],
+      row.supplier_name,
+    ]
       .filter(Boolean)
       .join(' · ');
   }
@@ -4206,9 +4890,11 @@ const DOC_TYPE_LABELS = {
   'fixed-asset-purchase': 'Asosiy vosita sotib olish',
   'fixed-asset-opening-balance': 'Asosiy vosita boshlang\'ich qoldig\'i',
   'fixed-asset-depreciation': 'Amortizatsiya',
-  'livestock-batch': 'Partiya',
+  'livestock-receipt': 'Hayvon kirimi',
   'livestock-expense': 'Partiya xarajati',
   'livestock-product-expense': 'Partiyaga mahsulot xarajati',
+  'livestock-mating': 'Qochirish',
+  'livestock-birth': "Tug'ish",
   'livestock-sale': 'Partiya sotuvi',
   'livestock-grazing': 'Kunlik boquv',
   'cargo-trip': 'Reys',
@@ -4236,7 +4922,7 @@ const DOC_TYPE_COUNTERPARTY_FIELD = {
   'fixed-asset-purchase': { field: 'counterparty_id', kind: 'dynamic', kinds: ['supplier', 'customer', 'individual'] },
   'goods-receipt': { field: 'supplier_id', kind: 'supplier' },
   sale: { field: 'counterparty_id', kind: 'dynamic' },
-  'livestock-batch': { field: 'supplier_id', kind: 'supplier' },
+  'livestock-receipt': { field: 'supplier_id', kind: 'supplier' },
   'livestock-sale': { field: 'counterparty_id', kind: 'dynamic' },
   'opening-debt': { field: 'counterparty_id', kind: 'dynamic', kinds: ['supplier', 'customer', 'individual', 'investor'] },
   'investor-opening-balance': { field: 'investor_id', kind: 'investor' },
@@ -4244,7 +4930,7 @@ const DOC_TYPE_COUNTERPARTY_FIELD = {
 };
 
 // Qaysi hujjat turida Ombor maydoni bor - shundagina Ombor filtri faollashadi.
-const DOC_TYPE_WAREHOUSE_FIELD = new Set(['goods-receipt', 'sale', 'livestock-batch', 'livestock-product-expense', 'livestock-grazing']);
+const DOC_TYPE_WAREHOUSE_FIELD = new Set(['goods-receipt', 'sale', 'livestock-receipt', 'livestock-product-expense', 'livestock-grazing']);
 
 let docFiltersLoaded = false;
 let docFilterCompaniesCache = [];
@@ -7148,18 +7834,21 @@ function collectSalePayload() {
   };
 }
 
+// Jadvalli hujjatlar (chapda sarlavha, o'ngda qatorlar) to'liq ekranda ochiladi.
+const FULLSCREEN_DOC_TYPES = new Set(['goods-receipt', 'sale', 'livestock-receipt', 'livestock-expense', 'livestock-mating', 'livestock-birth']);
+
 async function openDocForm(row) {
   modalMode = 'doc';
   editingDocId = row ? row.id : null;
   pendingInvoiceNumber =
-    row || activeDocType === 'livestock-grazing'
+    row || activeDocType === 'livestock-grazing' || LIVESTOCK_BREEDING_DOC_TYPES[activeDocType]
       ? null
       : (await apiRequest(`/api/next-invoice-number?docType=${encodeURIComponent(activeDocType)}`)).invoiceNumber;
   if (dataFormErrorEl) dataFormErrorEl.textContent = '';
   const label = DOC_TYPE_LABELS[activeDocType];
   if (dataModalTitleEl) dataModalTitleEl.textContent = row ? `${label} — tahrirlash` : `${label} qo'shish`;
-  dataModalDialogEl?.classList.toggle('wide', activeDocType === 'goods-receipt' || activeDocType === 'sale');
-  dataModalOverlay?.classList.toggle('fullscreen', activeDocType === 'goods-receipt' || activeDocType === 'sale');
+  dataModalDialogEl?.classList.toggle('wide', FULLSCREEN_DOC_TYPES.has(activeDocType));
+  dataModalOverlay?.classList.toggle('fullscreen', FULLSCREEN_DOC_TYPES.has(activeDocType));
   dataModalOverlay?.classList.remove('hidden');
 
   if (activeDocType === 'expense') {
@@ -7189,8 +7878,10 @@ async function openDocForm(row) {
     await renderProfitDistributionFormFields(row);
   } else if (activeDocType === 'investor-offset') {
     await renderInvestorOffsetFormFields(row);
-  } else if (activeDocType === 'livestock-batch') {
-    await renderLivestockBatchFormFields(row);
+  } else if (activeDocType === 'livestock-receipt') {
+    await renderLivestockReceiptFormFields(row);
+  } else if (LIVESTOCK_BREEDING_DOC_TYPES[activeDocType]) {
+    await LIVESTOCK_BREEDING_DOC_TYPES[activeDocType].render(row);
   } else if (activeDocType === 'livestock-expense') {
     await renderLivestockExpenseFormFields(row);
   } else if (activeDocType === 'livestock-product-expense') {
@@ -7394,6 +8085,17 @@ function collectDocPayload() {
 }
 
 async function handleDocFormSubmit() {
+  const breedingDoc = LIVESTOCK_BREEDING_DOC_TYPES[activeDocType];
+  if (breedingDoc) {
+    try {
+      await breedingDoc.save();
+      closeDataForm();
+      await loadDocList();
+    } catch (error) {
+      if (dataFormErrorEl) dataFormErrorEl.textContent = error.message;
+    }
+    return;
+  }
   const isExpense = activeDocType === 'expense';
   const isFixedAssetPurchase = activeDocType === 'fixed-asset-purchase';
   const isFixedAssetDepreciation = activeDocType === 'fixed-asset-depreciation';
@@ -7408,7 +8110,7 @@ async function handleDocFormSubmit() {
   const isRegionTransfer = activeDocType === 'region-transfer';
   const isProfitDistribution = activeDocType === 'profit-distribution';
   const isInvestorOffset = activeDocType === 'investor-offset';
-  const isLivestockBatch = activeDocType === 'livestock-batch';
+  const isLivestockReceipt = activeDocType === 'livestock-receipt';
   const isLivestockExpense = activeDocType === 'livestock-expense';
   const isLivestockProductExpense = activeDocType === 'livestock-product-expense';
   const isLivestockSale = activeDocType === 'livestock-sale';
@@ -7444,8 +8146,8 @@ async function handleDocFormSubmit() {
     ? collectProfitDistributionPayload()
     : isInvestorOffset
     ? collectInvestorOffsetPayload()
-    : isLivestockBatch
-    ? collectLivestockBatchPayload()
+    : isLivestockReceipt
+    ? collectLivestockReceiptPayload()
     : isLivestockExpense
     ? collectLivestockExpensePayload()
     : isLivestockProductExpense
@@ -7483,8 +8185,8 @@ async function handleDocFormSubmit() {
     ? '/api/profit-distributions'
     : isInvestorOffset
     ? '/api/investor-offsets'
-    : isLivestockBatch
-    ? '/api/livestock-batches'
+    : isLivestockReceipt
+    ? '/api/livestock-receipts'
     : isLivestockExpense
     ? '/api/livestock-expenses'
     : isLivestockProductExpense
@@ -7516,7 +8218,7 @@ async function handleDocFormSubmit() {
       isFixedAssetDepreciation ||
       isProfitDistribution ||
       isInvestorOffset ||
-      isLivestockBatch ||
+      isLivestockReceipt ||
       isLivestockExpense ||
       isLivestockProductExpense ||
       isLivestockSale ||
@@ -7679,41 +8381,24 @@ function filterByDirection(rows, directionId) {
   return matched.length ? matched : rows;
 }
 
-// Partiya narxi ham Mahsulot kirimidagi kabi ikki valyutada yuritiladi - shu
-// bilan bir xil sabab: kurs maydonida har doim "katta son" ko'rsatiladi
-// (renderLivestockBatchFormFields'dagi batchRateInverted), lekin
-// livestock_batches.exchange_rate va serverga yuboriladigan qiymat har doim
-// haqiqiy ("1 hujjat = ? kompaniya") yo'nalishda bo'lishi shart - shuning
-// uchun batchBaseRate alohida saqlanadi (qarang: grBaseRate yuqorida).
-let batchBaseRate = 1;
-
+// Partiya - Ma'lumotlar > Chorvachilik'dagi guruh: nomi, ombori, turi,
+// valyutasi. Bosh soni va summa Hayvon kirimi hujjatlaridan yig'iladi, shuning
+// uchun formada maydon emas - tahrirlashda faqat ma'lumot sifatida.
 async function renderLivestockBatchFormFields(row) {
   if (!dataFormFieldsEl) return;
-
-  const [warehouses, regions, suppliers, currencies, directionId, companies, branches, currencyRates] = await Promise.all([
+  const [warehouses, regions, currencies, companies, branches] = await Promise.all([
     apiRequest('/api/warehouses'),
     apiRequest('/api/regions'),
-    apiRequest('/api/suppliers'),
     apiRequest('/api/currencies'),
-    getCurrentDirectionId(),
     apiRequest('/api/companies'),
     apiRequest('/api/branches'),
-    apiRequest('/api/currency-rates'),
   ]);
   const partiyaWarehouses = warehouses.filter((w) => w.warehouse_type === 'partiya');
-  const filteredSuppliers = filterByDirection(suppliers, directionId);
-  const today = todayDateInputValue();
+  const hasReceipts = !!row && row.receipt_count > 0;
 
   dataFormFieldsEl.innerHTML = html`
-    <div class="form-row">
-      ${
-        currentDocInvoiceNumber(row)
-          ? html`<div class="form-field"><label for="doc-field-invoice">Faktura raqami</label><input type="text" id="doc-field-invoice" value="№${currentDocInvoiceNumber(row)}" disabled /></div>`
-          : ''
-      }
-      <div class="form-field"><label for="doc-field-date">Sana</label><input type="date" id="doc-field-date" required /></div>
-      ${orgCascadeCompanyBranchHtml('doc-field')}
-    </div>
+    <div class="form-field"><label for="doc-field-animal-name">Nomi</label><input type="text" id="doc-field-animal-name" required /></div>
+    <div class="form-row">${orgCascadeCompanyBranchHtml('doc-field')}</div>
     <div class="form-row">
       <div class="form-field"><label for="doc-field-region">Hudud</label>
         <select id="doc-field-region" required disabled><option value="">Avval filialni tanlang</option></select>
@@ -7723,41 +8408,31 @@ async function renderLivestockBatchFormFields(row) {
       </div>
     </div>
     <div class="form-row">
-      <div class="form-field"><label for="doc-field-supplier">Ta‘minotchi</label>
-        <select id="doc-field-supplier" required><option value="">Tanlang...</option>${passiveOptions(filteredSuppliers, row?.supplier_id).map((s) => html`<option value="${s.id}">${s.name}</option>`)}</select>
-      </div>
-      <div class="form-field"><label for="doc-field-currency">Valyuta</label>
-        <select id="doc-field-currency" required><option value="">Tanlang...</option>${currencies.map((c) => html`<option value="${c.id}">${c.name}</option>`)}</select>
-      </div>
-    </div>
-    <div class="form-row">
-      <div class="form-field"><label for="doc-field-rate" id="doc-field-rate-label">Kurs</label>
-        <input type="text" inputmode="decimal" id="doc-field-rate" required />
-      </div>
-      <div class="form-field"><label for="doc-field-purchase-amount-base" id="doc-field-amount-base-label">Summasi (kompaniya valyutasida)</label>
-        <input type="text" id="doc-field-purchase-amount-base" disabled />
-      </div>
-    </div>
-    <div class="form-row">
       <div class="form-field"><label for="doc-field-batch-type">Partiya turi</label>
         <select id="doc-field-batch-type" required>
           <option value="yaylov">Yaylov</option>
           <option value="maxsus">Maxsus</option>
         </select>
       </div>
-      <div class="form-field"><label for="doc-field-animal-name">Hayvon turi/nomi</label><input type="text" id="doc-field-animal-name" required /></div>
+      <div class="form-field"><label for="doc-field-currency">Valyuta</label>
+        <select id="doc-field-currency" required ${hasReceipts ? 'disabled' : ''}><option value="">Tanlang...</option>${currencies.map((c) => html`<option value="${c.id}">${c.name}</option>`)}</select>
+      </div>
     </div>
-    <div class="form-row">
-      <div class="form-field"><label for="doc-field-head-count">Bosh soni</label><input type="number" min="1" step="1" id="doc-field-head-count" required /></div>
-      <div class="form-field"><label for="doc-field-purchase-price">Bosh narxi</label><input type="text" inputmode="decimal" id="doc-field-purchase-price" required /></div>
-      <div class="form-field"><label for="doc-field-purchase-amount">Summasi</label><input type="text" inputmode="decimal" id="doc-field-purchase-amount" required /></div>
-    </div>
-    <div class="form-row">
-      <div class="form-field"><label for="doc-field-note">Izoh</label><input type="text" id="doc-field-note" /></div>
-    </div>
+    <div class="form-field"><label for="doc-field-note">Izoh</label><input type="text" id="doc-field-note" /></div>
+    ${
+      row
+        ? html`<p class="item-meta">${[
+            `${row.remaining_head_count}/${row.head_count} bosh`,
+            `${amountFormatter.format(row.purchase_amount)} ${row.currency_name}`,
+            `${row.receipt_count} ta kirim`,
+            row.supplier_name,
+          ]
+            .filter(Boolean)
+            .join(' · ')}</p>`
+        : ''
+    }
   `;
 
-  dataFormFieldsEl.querySelector('#doc-field-date').value = row ? row.transaction_date.slice(0, 10) : today;
   const regionSelect = dataFormFieldsEl.querySelector('#doc-field-region');
   const warehouseSelect = dataFormFieldsEl.querySelector('#doc-field-warehouse');
   wireOrgCascade({
@@ -7772,133 +8447,778 @@ async function renderLivestockBatchFormFields(row) {
   regionSelect.addEventListener('change', () => {
     populateCascadingSelect(warehouseSelect, partiyaWarehouses, regionSelect.value, null, 'Avval Hududni tanlang');
   });
-
-  if (row && row.supplier_id) dataFormFieldsEl.querySelector('#doc-field-supplier').value = String(row.supplier_id);
-  if (row && row.currency_id) dataFormFieldsEl.querySelector('#doc-field-currency').value = String(row.currency_id);
   dataFormFieldsEl.querySelector('#doc-field-animal-name').value = row ? row.animal_name : '';
   dataFormFieldsEl.querySelector('#doc-field-batch-type').value = row ? row.batch_type : 'yaylov';
-  const headCountInput = dataFormFieldsEl.querySelector('#doc-field-head-count');
-  const purchasePriceInput = dataFormFieldsEl.querySelector('#doc-field-purchase-price');
-  const purchaseAmountInput = dataFormFieldsEl.querySelector('#doc-field-purchase-amount');
-  headCountInput.value = row ? row.head_count : '';
-  setupAmountInput(purchasePriceInput, row ? row.purchase_price : '');
-  setupAmountInput(purchaseAmountInput, row ? row.purchase_amount : '');
+  const currencySelect = dataFormFieldsEl.querySelector('#doc-field-currency');
+  if (row) currencySelect.value = String(row.currency_id);
+  else if (currentProfile?.base_currency_id) currencySelect.value = String(currentProfile.base_currency_id);
   dataFormFieldsEl.querySelector('#doc-field-note').value = row ? row.note || '' : '';
 
-  // Bosh narxi va Summasi ikki tomonlama bog'langan: bosh soni yoki narx
-  // yozilsa - Summa hisoblanadi, Summa yozilsa - bosh narxi hisoblanadi
-  // (kelishuv ba'zan umumiy summa bo'yicha bo'ladi, bosh narxi esa undan
-  // kelib chiqadi). Serverda ham Summa asosiy deb olinadi.
-  function renderPurchaseAmount() {
-    const headCount = Number(headCountInput.value) || 0;
-    const price = Number(parseAmountInputValue(purchasePriceInput.value)) || 0;
-    purchaseAmountInput.value = headCount && price ? amountFormatter.format(headCount * price) : '';
-  }
-  function renderPurchasePrice() {
-    const headCount = Number(headCountInput.value) || 0;
-    const amount = Number(parseAmountInputValue(purchaseAmountInput.value)) || 0;
-    purchasePriceInput.value = headCount && amount ? amountFormatter.format(amount / headCount) : '';
-  }
-  // Partiya narxi ham Mahsulot kirimidagi kabi ikki valyutada yuritiladi:
-  // hujjatning o'z valyutasida va kompaniya valyutasida (kurs bo'yicha
-  // hisoblanib, serverda muzlatib saqlanadi).
-  const batchDateInput = dataFormFieldsEl.querySelector('#doc-field-date');
-  const batchCurrencySelect = dataFormFieldsEl.querySelector('#doc-field-currency');
-  const batchRateInput = dataFormFieldsEl.querySelector('#doc-field-rate');
-  const batchAmountBaseInput = dataFormFieldsEl.querySelector('#doc-field-purchase-amount-base');
-  const batchRateLabel = dataFormFieldsEl.querySelector('#doc-field-rate-label');
-  const batchAmountBaseLabel = dataFormFieldsEl.querySelector('#doc-field-amount-base-label');
-  const batchBaseCurrencyId = currentProfile?.base_currency_id || null;
-  const batchBaseName = currentProfile?.base_currency_name || '';
-  const batchBaseLabel = batchBaseName.match(/\(([A-Z]{3})\)/)?.[1] || batchBaseName || 'kompaniya valyutasi';
-  if (batchAmountBaseLabel) batchAmountBaseLabel.textContent = `Summasi (${batchBaseLabel})`;
+  if (row) await renderLivestockAnimalsPanel(row);
+}
 
-  // Kurs maydonida "0.00008333" kabi o'qib bo'lmaydigan kasr emas, har doim
-  // "katta son" tomoni ko'rsatiladi - Mahsulot kirimidagi grRateInverted
-  // bilan bir xil mantiq (qarang: renderGoodsReceiptFormFields).
-  let batchRateInverted = false;
+function collectLivestockBatchPayload() {
+  const warehouseId = dataFormFieldsEl.querySelector('#doc-field-warehouse').value;
+  const currencyId = dataFormFieldsEl.querySelector('#doc-field-currency').value;
+  const note = dataFormFieldsEl.querySelector('#doc-field-note').value.trim();
+  return {
+    animalName: dataFormFieldsEl.querySelector('#doc-field-animal-name').value.trim(),
+    warehouseId: warehouseId ? Number(warehouseId) : null,
+    currencyId: currencyId ? Number(currencyId) : null,
+    batchType: dataFormFieldsEl.querySelector('#doc-field-batch-type').value,
+    note: note || null,
+  };
+}
 
-  function batchRateLabelText(inverted) {
-    const docName = currencies.find((c) => String(c.id) === batchCurrencySelect.value)?.name || '';
+// Hayvon kirimi: partiya tanlanadi, har qatorda bitta hayvon (bosh soni doim 1)
+// va uning narxi. Hujjat valyutasi - partiyaniki. Kurs maydonida Partiya/
+// Mahsulot kirimidagi kabi har doim "katta son" ko'rsatiladi, serverga esa
+// haqiqiy "1 hujjat = ? kompaniya" qiymati (receiptBaseRate) yuboriladi.
+let receiptBaseRate = 1;
+// Forma holati: qatorlar va eski Partiya hujjatidan ko'chirilgan raqamsiz
+// boshlar (olib tashlansa null - saqlashda keepLegacy: false).
+let receiptLines = [];
+let receiptLegacy = null;
+
+async function renderLivestockReceiptFormFields(row) {
+  if (!dataFormFieldsEl) return;
+  const [batches, suppliers, available, directionId, currencyRates] = await Promise.all([
+    apiRequest('/api/livestock-batches'),
+    apiRequest('/api/suppliers'),
+    apiRequest('/api/livestock-animals-available'),
+    getCurrentDirectionId(),
+    apiRequest('/api/currency-rates'),
+  ]);
+  const filteredSuppliers = filterByDirection(suppliers, directionId);
+  const today = todayDateInputValue();
+  const animalPool = [
+    ...(row?.lines || []).map((l) => ({ id: l.animal_id, tag_number: l.tag_number, name: l.name, sex: l.sex, breed: l.breed, color: l.color })),
+    ...available,
+  ];
+  receiptLines = (row?.lines || []).map((l) => ({ animalId: String(l.animal_id), price: String(l.price), sold: l.sold }));
+  receiptLegacy = row && row.legacy_head_count > 0 ? { count: row.legacy_head_count, amount: Number(row.legacy_amount) } : null;
+  if (!receiptLines.length && !receiptLegacy) receiptLines.push({ animalId: '', price: '', sold: false });
+
+  // Mahsulot kirimi bilan bir xil qolip: chapda hujjat sarlavhasi va
+  // tugmalar, o'ngda hayvonlar jadvali.
+  dataFormFieldsEl.innerHTML = html`
+    <div class="gr-layout">
+      <div class="gr-header-col">
+        <div class="gr-header-grid">
+          ${
+            currentDocInvoiceNumber(row)
+              ? html`<div class="form-field">
+                  <label for="doc-field-invoice">Faktura raqami</label>
+                  <input type="text" id="doc-field-invoice" value="№${currentDocInvoiceNumber(row)}" disabled />
+                </div>`
+              : ''
+          }
+          <div class="form-field">
+            <label for="doc-field-date">Sana</label>
+            <input type="date" id="doc-field-date" required />
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-batch">Partiya</label>
+            <select id="doc-field-batch" required>
+              <option value="">Tanlang...</option>
+              ${batches.map((b) => html`<option value="${b.id}">${b.animal_name} · ${b.warehouse_name}</option>`)}
+            </select>
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-supplier">Yuk beruvchi</label>
+            <select id="doc-field-supplier" required>
+              <option value="">Tanlang...</option>
+              ${passiveOptions(filteredSuppliers, row?.supplier_id).map((s) => html`<option value="${s.id}">${s.name}</option>`)}
+            </select>
+          </div>
+          <div class="gr-currency-rate">
+            <div class="form-field">
+              <label for="doc-field-currency-name">Valyuta</label>
+              <input type="text" id="doc-field-currency-name" disabled />
+            </div>
+            <div class="form-field">
+              <label for="doc-field-rate" id="doc-field-rate-label">Kurs</label>
+              <input type="text" inputmode="decimal" id="doc-field-rate" required />
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="doc-field-head-total">Bosh soni</label>
+            <input type="text" id="doc-field-head-total" disabled />
+          </div>
+          <div class="form-field">
+            <label for="doc-field-total">Jami summa</label>
+            <input type="text" id="doc-field-total" disabled />
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-amount-base" id="doc-field-amount-base-label">Jami summa</label>
+            <input type="text" id="doc-field-amount-base" disabled />
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-note">Izoh</label>
+            <input type="text" id="doc-field-note" />
+          </div>
+        </div>
+        <div class="gr-actions">
+          <button type="submit" class="primary-btn">Saqlash</button>
+          <button type="button" class="secondary-btn" id="gr-cancel-btn">Bekor qilish</button>
+        </div>
+      </div>
+
+      <div class="gr-items-col">
+        <div class="gr-items-panel">
+          <label>Hayvonlar</label>
+          <p class="item-meta livestock-warning" id="doc-field-receipt-hint"></p>
+          <div class="table-scroll">
+            <table class="items-table livestock-receipt-table">
+              <thead>
+                <tr>
+                  <th class="gr-item-index">№</th>
+                  <th>Hayvon</th>
+                  <th>Turi</th>
+                  <th>Zoti</th>
+                  <th>Rangi</th>
+                  <th>Narxi</th>
+                  <th id="lr-th-price-base">Narxi</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="doc-field-receipt-lines"></tbody>
+            </table>
+          </div>
+          <div class="livestock-receipt-buttons">
+            <button type="button" class="secondary-btn" id="doc-field-receipt-add">+ Hayvon qo'shish</button>
+            <button type="button" class="secondary-btn" id="doc-field-receipt-create">+ Yangi hayvon</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const dateInput = dataFormFieldsEl.querySelector('#doc-field-date');
+  const batchSelect = dataFormFieldsEl.querySelector('#doc-field-batch');
+  const rateInput = dataFormFieldsEl.querySelector('#doc-field-rate');
+  const rateLabel = dataFormFieldsEl.querySelector('#doc-field-rate-label');
+  const amountBaseInput = dataFormFieldsEl.querySelector('#doc-field-amount-base');
+  const linesEl = dataFormFieldsEl.querySelector('#doc-field-receipt-lines');
+  const hintEl = dataFormFieldsEl.querySelector('#doc-field-receipt-hint');
+  dateInput.value = row ? row.transaction_date.slice(0, 10) : today;
+  if (row) {
+    batchSelect.value = String(row.livestock_batch_id);
+    dataFormFieldsEl.querySelector('#doc-field-supplier').value = String(row.supplier_id);
+  }
+  dataFormFieldsEl.querySelector('#doc-field-note').value = row ? row.note || '' : '';
+
+  const baseCurrencyId = currentProfile?.base_currency_id || null;
+  const baseName = currentProfile?.base_currency_name || '';
+  const baseLabel = baseName.match(/\(([A-Z]{3})\)/)?.[1] || baseName || 'kompaniya valyutasi';
+  dataFormFieldsEl.querySelector('#doc-field-amount-base-label').textContent = `Jami summa (${baseLabel})`;
+  dataFormFieldsEl.querySelector('#lr-th-price-base').textContent = `Narxi (${baseLabel})`;
+  let rateInverted = false;
+  const selectedBatch = () => batches.find((b) => String(b.id) === batchSelect.value);
+  const animalById = (id) => animalPool.find((a) => String(a.id) === id);
+
+  function linesTotal() {
+    const priced = receiptLines.reduce((sum, l) => sum + (Number(parseAmountInputValue(l.price)) || 0), 0);
+    return priced + (receiptLegacy ? receiptLegacy.amount : 0);
+  }
+
+  // Jami va har qatordagi kompaniya valyutasidagi narx - faqat ko'rsatish
+  // uchun, saqlanganda server o'zi hisoblab muzlatadi.
+  function renderTotals() {
+    const batch = selectedBatch();
+    const heads = receiptLines.filter((l) => l.animalId).length + (receiptLegacy ? receiptLegacy.count : 0);
+    const total = linesTotal();
+    dataFormFieldsEl.querySelector('#doc-field-currency-name').value = batch ? batch.currency_name : '';
+    dataFormFieldsEl.querySelector('#doc-field-head-total').value = `${heads} bosh`;
+    dataFormFieldsEl.querySelector('#doc-field-total').value = amountFormatter.format(total);
+    amountBaseInput.value = receiptBaseRate && total ? amountFormatter.format(total * receiptBaseRate) : '';
+    linesEl.querySelectorAll('[data-line-base]').forEach((cell) => {
+      const price = Number(parseAmountInputValue(receiptLines[Number(cell.dataset.lineBase)].price)) || 0;
+      cell.textContent = price ? amountFormatter.format(price * receiptBaseRate) : '';
+    });
+    const docName = batch?.currency_name || '';
     const docLabel = docName.match(/\(([A-Z]{3})\)/)?.[1] || docName || 'valyuta';
-    return inverted ? `Kurs (1 ${batchBaseLabel} = ? ${docLabel})` : `Kurs (1 ${docLabel} = ? ${batchBaseLabel})`;
+    rateLabel.textContent = rateInverted ? `Kurs (1 ${baseLabel} = ? ${docLabel})` : `Kurs (1 ${docLabel} = ? ${baseLabel})`;
   }
 
-  // batchBaseRate'dan (haqiqiy "1 hujjat = ? kompaniya" qiymat) foydalanib
-  // faqat ko'rsatiladigan summa/yorliqni qayta chizadi - batchBaseRate'ning
-  // o'ziga tegmaydi.
-  function renderBatchBaseAmount() {
-    const amount = Number(parseAmountInputValue(purchaseAmountInput.value)) || 0;
-    batchAmountBaseInput.value = batchBaseRate && amount ? amountFormatter.format(amount * batchBaseRate) : '';
-    if (batchRateLabel) batchRateLabel.textContent = batchRateLabelText(batchRateInverted);
+  // Kurs maydonida "12 000.4800192" kabi dum ko'rinmasligi uchun teskari son
+  // 4 xonagacha yaxlitlanadi - receiptBaseRate'ning o'zi aniqligicha qoladi.
+  function showRate(rate) {
+    rateInverted = rate > 0 && rate < 1;
+    setupAmountInput(rateInput, String(rateInverted ? Number((1 / rate).toFixed(4)) : rate));
   }
 
-  // Maydondagi (batchRateInverted yo'nalishidagi) sonni haqiqiy
-  // batchBaseRate'ga aylantirib, keyin qayta chizadi - faqat foydalanuvchi
-  // qo'lda tuzatganda yoki avtomatik to'ldirishda kerak bo'ladi (bazadan
-  // aniq qiymat kelganda BU chaqirilmaydi, aks holda 1/(1/x) dumlari
-  // paydo bo'ladi - qarang: pastdagi tahrirlash shoxobchasi).
-  function applyBatchBaseRate() {
-    const parsed = Number(parseAmountInputValue(batchRateInput.value));
-    const shown = Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
-    batchBaseRate = batchRateInverted ? 1 / shown : shown;
-    renderBatchBaseAmount();
-  }
-
-  function refreshBatchRate() {
-    if (!batchCurrencySelect.value) return renderBatchBaseAmount();
-    if (!batchBaseCurrencyId || String(batchCurrencySelect.value) === String(batchBaseCurrencyId)) {
-      batchRateInverted = false;
-      batchBaseRate = 1;
-      batchRateInput.value = '1';
-      return renderBatchBaseAmount();
+  function refreshRate() {
+    const batch = selectedBatch();
+    if (!batch || !baseCurrencyId || String(batch.currency_id) === String(baseCurrencyId)) {
+      receiptBaseRate = 1;
+      showRate(1);
+      return renderTotals();
     }
-    const date = batchDateInput.value || today;
-    // Ikkala yo'nalish ham currencyRates ro'yxatidan ALOHIDA so'raladi (biri
-    // ikkinchisini 1/x qilib emas) - shunda "katta" tomon aynan saqlangan
-    // kursning o'zi bo'lib chiqadi, suzuvchi nuqta dumlari paydo bo'lmaydi.
-    // batchBaseRate ham shu yerda docToBase'dan TO'G'RIDAN-TO'G'RI olinadi
-    // (applyBatchBaseRate orqali maydondan qayta hisoblanmaydi) - aks holda
-    // "katta" tomon ko'rsatilganda 1/(1/rate) dumlari paydo bo'lardi.
-    const docToBase = convertWithRatesList(currencyRates, 1, batchCurrencySelect.value, batchBaseCurrencyId, date);
-    const baseToDoc = convertWithRatesList(currencyRates, 1, batchBaseCurrencyId, batchCurrencySelect.value, date);
-    batchRateInverted = docToBase !== null && docToBase < 1 && baseToDoc !== null;
-    const shownRate = batchRateInverted ? baseToDoc : docToBase;
-    batchRateInput.value = shownRate === null ? '' : String(shownRate);
-    batchBaseRate = docToBase !== null ? docToBase : 1;
-    renderBatchBaseAmount();
+    const date = dateInput.value || today;
+    const docToBase = convertWithRatesList(currencyRates, 1, batch.currency_id, baseCurrencyId, date);
+    receiptBaseRate = docToBase !== null ? docToBase : 1;
+    if (docToBase === null) rateInput.value = '';
+    else showRate(docToBase);
+    renderTotals();
   }
 
-  headCountInput.addEventListener('input', () => {
-    renderPurchaseAmount();
-    renderBatchBaseAmount();
+  function renderLines() {
+    const chosen = new Set(receiptLines.map((l) => l.animalId).filter(Boolean));
+    linesEl.innerHTML = html`
+      ${receiptLines.map((line, index) => {
+        const options = animalPool.filter((a) => String(a.id) === line.animalId || !chosen.has(String(a.id)));
+        const animal = animalById(line.animalId);
+        return html`<tr>
+          <td class="gr-item-index">${index + 1}</td>
+          <td>
+            <select class="lr-item-animal" data-line-animal="${index}" aria-label="Hayvon" ${line.sold ? 'disabled' : ''}>
+              <option value="">Tanlang...</option>
+              ${options.map(
+                (a) => html`<option value="${a.id}" ${String(a.id) === line.animalId ? 'selected' : ''}>${[a.tag_number, a.name].filter(Boolean).join(' · ')}</option>`
+              )}
+              <option value="${INLINE_CREATE_NEW_VALUE}">+ Yangi hayvon...</option>
+            </select>
+          </td>
+          <td>${animal ? LIVESTOCK_SEX_LABELS[animal.sex] || '' : ''}</td>
+          <td>${animal?.breed || ''}</td>
+          <td>${animal?.color || ''}</td>
+          <td><input type="text" inputmode="decimal" class="lr-item-price" data-line-price="${index}" aria-label="Narxi" /></td>
+          <td class="lr-item-base" data-line-base="${index}"></td>
+          <td>
+            ${line.sold
+              ? html`<span class="doc-type-badge">Sotilgan</span>`
+              : html`<button type="button" class="item-icon-btn danger" data-line-remove="${index}" title="O'chirish" aria-label="O'chirish">${ICONS.trash}</button>`}
+          </td>
+        </tr>`;
+      })}
+      ${receiptLegacy
+        ? html`<tr class="lr-legacy-row">
+            <td class="gr-item-index">—</td>
+            <td colspan="4">Eski partiyadan raqamsiz: ${receiptLegacy.count} bosh</td>
+            <td>${amountFormatter.format(receiptLegacy.amount)}</td>
+            <td></td>
+            <td><button type="button" class="item-icon-btn danger" data-legacy-remove="1" title="O'chirish" aria-label="O'chirish">${ICONS.trash}</button></td>
+          </tr>`
+        : ''}
+    `;
+    linesEl.querySelectorAll('[data-line-price]').forEach((input) => {
+      setupAmountInput(input, receiptLines[Number(input.dataset.linePrice)].price);
+    });
+    hintEl.textContent = receiptLegacy
+      ? "Bu kirim eski Partiya hujjatidan ko'chirilgan. Hayvonlarni tanlab narx yozing, keyin raqamsiz qatorni olib tashlang."
+      : !available.length && !receiptLines.some((l) => l.animalId)
+      ? "Bo'sh hayvon yo'q: avval Ma'lumotlar > Chorvachilik > Hayvonlar bo'limida karta qo'shing."
+      : '';
+    hintEl.classList.toggle('hidden', !hintEl.textContent);
+    renderTotals();
+  }
+
+  // Kirimdan chiqmasdan yangi hayvon kartasi: Ma'lumotlar > Hayvonlar
+  // formasi ochiladi, Maxsus raqamni dastur beradi. Saqlangan karta
+  // tanlovlarga qo'shiladi va yaratilgan id qaytadi (bekor qilinsa null).
+  async function createAnimalInline() {
+    const { tagNumber } = await apiRequest('/api/livestock-animals-next-tag');
+    const created = await openInlineCreateModal('livestock-animals', { tag_number: tagNumber });
+    if (!created) return null;
+    const cards = await apiRequest('/api/livestock-animals');
+    const card = cards.find((c) => c.id === created.id);
+    if (card) animalPool.push(card);
+    return String(created.id);
+  }
+
+  linesEl.addEventListener('change', async (event) => {
+    const index = event.target.dataset.lineAnimal;
+    if (index === undefined) return;
+    const line = receiptLines[Number(index)];
+    if (event.target.value === INLINE_CREATE_NEW_VALUE) {
+      const createdId = await createAnimalInline();
+      if (createdId) line.animalId = createdId;
+    } else {
+      line.animalId = event.target.value;
+    }
+    renderLines();
   });
-  purchasePriceInput.addEventListener('input', () => {
-    renderPurchaseAmount();
-    renderBatchBaseAmount();
+  linesEl.addEventListener('input', (event) => {
+    const index = event.target.dataset.linePrice;
+    if (index === undefined) return;
+    receiptLines[Number(index)].price = event.target.value;
+    renderTotals();
   });
-  purchaseAmountInput.addEventListener('input', () => {
-    renderPurchasePrice();
-    renderBatchBaseAmount();
+  linesEl.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-line-remove], [data-legacy-remove]');
+    if (!button) return;
+    if (button.dataset.lineRemove !== undefined) receiptLines.splice(Number(button.dataset.lineRemove), 1);
+    else receiptLegacy = null;
+    renderLines();
   });
-  batchRateInput.addEventListener('input', applyBatchBaseRate);
-  batchCurrencySelect.addEventListener('change', refreshBatchRate);
-  batchDateInput.addEventListener('change', refreshBatchRate);
+  dataFormFieldsEl.querySelector('#doc-field-receipt-add').addEventListener('click', () => {
+    receiptLines.push({ animalId: '', price: '', sold: false });
+    renderLines();
+    const select = linesEl.querySelector(`[data-line-animal="${receiptLines.length - 1}"]`);
+    select?.scrollIntoView({ block: 'nearest' });
+    select?.focus();
+  });
+  dataFormFieldsEl.querySelector('#doc-field-receipt-create').addEventListener('click', async () => {
+    const createdId = await createAnimalInline();
+    if (!createdId) return;
+    // Bo'sh qator bo'lsa o'shanga, aks holda yangi qatorga qo'yiladi.
+    const empty = receiptLines.find((l) => !l.animalId && !l.sold);
+    if (empty) empty.animalId = createdId;
+    else receiptLines.push({ animalId: createdId, price: '', sold: false });
+    renderLines();
+    const index = receiptLines.findIndex((l) => l.animalId === createdId);
+    linesEl.querySelector(`[data-line-price="${index}"]`)?.focus();
+  });
+  rateInput.addEventListener('input', () => {
+    const parsed = Number(parseAmountInputValue(rateInput.value));
+    const shown = Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+    receiptBaseRate = rateInverted ? 1 / shown : shown;
+    renderTotals();
+  });
+  batchSelect.addEventListener('change', refreshRate);
+  dateInput.addEventListener('change', refreshRate);
 
   if (row && row.exchange_rate != null) {
-    // Tahrirlashda haqiqiy kurs bazadan aniq keladi - to'g'ridan-to'g'ri
-    // olib, faqat ko'rsatish uchun kerak bo'lsa teskari qilinadi.
-    batchBaseRate = Number(row.exchange_rate) || 1;
-    batchRateInverted = batchBaseRate > 0 && batchBaseRate < 1;
-    setupAmountInput(batchRateInput, String(batchRateInverted ? 1 / batchBaseRate : batchBaseRate));
-    renderBatchBaseAmount();
+    // Tahrirlashda haqiqiy kurs bazadan aniq keladi - faqat ko'rsatish uchun
+    // kerak bo'lsa teskari qilinadi.
+    receiptBaseRate = Number(row.exchange_rate) || 1;
+    showRate(receiptBaseRate);
+    renderLines();
   } else {
-    setupAmountInput(batchRateInput, '1');
-    renderPurchaseAmount();
-    refreshBatchRate();
+    renderLines();
+    refreshRate();
   }
 
-  if (row) await renderLivestockAnimalsPanel(row);
+  dataFormEl?.querySelector('.form-actions')?.classList.add('hidden');
+  dataFormFieldsEl.querySelector('#gr-cancel-btn')?.addEventListener('click', closeDataForm);
+}
+
+// Hujjatlar > Chorvachilik > Qochirish va Tug'ish. Ikkalasi ham o'z
+// endpointlariga yoziladi (bitta POST/PUT emas), tahrirlanmaydi - xato
+// bo'lsa o'chirib, qaytadan kiritiladi. Shu jadval openDocForm,
+// handleDocFormSubmit, loadDocList va o'chirishga ulangan.
+const LIVESTOCK_BREEDING_DOC_TYPES = {
+  'livestock-mating': {
+    list: () => apiRequest('/api/livestock-matings'),
+    render: renderLivestockMatingFormFields,
+    save: saveLivestockMatingDoc,
+    row: renderLivestockMatingRow,
+    deleteUrl: (row) => `/api/livestock-matings/${row.id}`,
+    deleteMessage: (row) =>
+      row.status === 'born'
+        ? `${row.ewe_tag} qochirish yozuvi o'chirilsinmi? Tug'ish ham bekor bo'ladi: qo'zilar o'chiriladi, onaning narxi tiklanadi.`
+        : `${row.ewe_tag} qochirish yozuvi o'chirilsinmi?`,
+  },
+  'livestock-birth': {
+    list: () => apiRequest('/api/livestock-matings?status=born'),
+    render: renderLivestockBirthFormFields,
+    save: saveLivestockBirthDoc,
+    row: renderLivestockBirthRow,
+    deleteUrl: (row) => `/api/livestock-matings/${row.id}/birth`,
+    deleteMessage: (row) =>
+      `${row.ewe_tag} tug'ishi bekor qilinsinmi? ${row.lambs.length} ta qo'zi o'chiriladi, onaning narxi tiklanadi, qo'y yana bo'g'oz bo'ladi.`,
+  },
+};
+
+// Qochirish formasida tanlangan partiya va qo'ylar (saqlashda o'qiladi).
+let livestockMatingDraft = () => ({ batchId: null, eweIds: [] });
+
+async function renderLivestockMatingFormFields() {
+  if (!dataFormFieldsEl) return;
+  const [batches, rams] = await Promise.all([
+    apiRequest('/api/livestock-batches?status=active'),
+    apiRequest('/api/livestock-rams'),
+  ]);
+  const today = todayDateInputValue();
+
+  dataFormFieldsEl.innerHTML = html`
+    <div class="gr-layout">
+      <div class="gr-header-col">
+        <div class="gr-header-grid">
+          <div class="form-field gr-full-row">
+            <label for="doc-field-batch">Partiya</label>
+            <select id="doc-field-batch" required>
+              <option value="">Tanlang...</option>
+              ${batches.map((b) => html`<option value="${b.id}">${b.animal_name} · ${b.warehouse_name}</option>`)}
+            </select>
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-ram">Qo'chqor</label>
+            <select id="doc-field-ram" required>
+              <option value="">Tanlang...</option>
+              ${rams.map((r) => html`<option value="${r.id}">${r.tag_number} · ${r.animal_name}</option>`)}
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="doc-field-date">Qo'yilgan sana</label>
+            <input type="date" id="doc-field-date" value="${today}" required />
+          </div>
+          <div class="form-field">
+            <label for="doc-field-expected">Taxminiy tug'ish</label>
+            <input type="date" id="doc-field-expected" value="${livestockAddDays(today, LIVESTOCK_DEFAULT_GESTATION_DAYS)}" required />
+          </div>
+          <p class="item-meta gr-full-row">Taxminiy tug'ish qo'yilgan sanadan ${LIVESTOCK_DEFAULT_GESTATION_DAYS} kun keyin taklif qilinadi.</p>
+        </div>
+        <div class="gr-actions">
+          <button type="submit" class="primary-btn">Saqlash</button>
+          <button type="button" class="secondary-btn" id="gr-cancel-btn">Bekor qilish</button>
+        </div>
+      </div>
+
+      <div class="gr-items-col">
+        <div class="gr-items-panel">
+          <label>Qo'ylar (bo'g'oz bo'lmaganlar)</label>
+          <input type="text" id="doc-field-ewe-search" placeholder="Raqam yoki nom bo'yicha qidirish" />
+          <p class="item-meta" id="doc-field-ewes-hint"></p>
+          <div class="table-scroll">
+            <table class="items-table livestock-batch-pick-table">
+              <thead>
+                <tr>
+                  <th class="lb-pick-check"><input type="checkbox" id="doc-field-ewes-all" aria-label="Barchasini tanlash" /></th>
+                  <th>Qo'y</th>
+                  <th>Zoti</th>
+                  <th>Rangi</th>
+                  <th>Holati</th>
+                </tr>
+              </thead>
+              <tbody id="doc-field-ewes"></tbody>
+              <tfoot>
+                <tr><th></th><th colspan="4" id="doc-field-ewes-selected"></th></tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const batchSelect = dataFormFieldsEl.querySelector('#doc-field-batch');
+  const dateInput = dataFormFieldsEl.querySelector('#doc-field-date');
+  const expectedInput = dataFormFieldsEl.querySelector('#doc-field-expected');
+  const ewesBody = dataFormFieldsEl.querySelector('#doc-field-ewes');
+  const searchInput = dataFormFieldsEl.querySelector('#doc-field-ewe-search');
+  const selectAll = dataFormFieldsEl.querySelector('#doc-field-ewes-all');
+  const hintEl = dataFormFieldsEl.querySelector('#doc-field-ewes-hint');
+  let ewes = [];
+  const selected = new Set();
+
+  function drawEwes() {
+    const query = searchInput.value.trim().toLowerCase();
+    const rows = ewes.filter(
+      (a) => !query || a.tag_number.toLowerCase().includes(query) || (a.name || '').toLowerCase().includes(query)
+    );
+    ewesBody.innerHTML = html`${rows.map(
+      (a) => html`<tr data-ewe-id="${a.id}" class="${selected.has(a.id) ? 'lb-pick-selected' : ''}">
+        <td class="lb-pick-check"><input type="checkbox" value="${a.id}" ${selected.has(a.id) ? 'checked' : ''} aria-label="${a.tag_number}" /></td>
+        <td><strong>${a.tag_number}</strong> ${a.name || ''}${a.is_lamb ? html` <span class="doc-type-badge">Qo'zi</span>` : ''}</td>
+        <td>${a.breed || ''}</td>
+        <td>${a.color || ''}</td>
+        <td>${a.on_pasture ? 'Yaylovda' : ''}</td>
+      </tr>`
+    )}`;
+    dataFormFieldsEl.querySelector('#doc-field-ewes-selected').textContent = ewes.length
+      ? `${selected.size} / ${ewes.length} ta qo'y tanlandi`
+      : '';
+    selectAll.checked = rows.length > 0 && rows.every((a) => selected.has(a.id));
+  }
+
+  async function loadEwes() {
+    selected.clear();
+    ewes = batchSelect.value
+      ? (await apiRequest(`/api/livestock-batches/${batchSelect.value}/animals`)).filter(
+          (a) => a.sex === 'qoy' && !livestockAnimalGone(a) && !a.is_pregnant
+        )
+      : [];
+    hintEl.textContent = !batchSelect.value
+      ? 'Avval partiyani tanlang'
+      : !ewes.length
+      ? "Bu partiyada bo'g'oz bo'lmagan qo'y yo'q"
+      : '';
+    hintEl.classList.toggle('hidden', !hintEl.textContent);
+    drawEwes();
+  }
+
+  batchSelect.addEventListener('change', loadEwes);
+  searchInput.addEventListener('input', drawEwes);
+  dateInput.addEventListener('change', () => {
+    if (dateInput.value) expectedInput.value = livestockAddDays(dateInput.value, LIVESTOCK_DEFAULT_GESTATION_DAYS);
+  });
+  ewesBody.addEventListener('click', (event) => {
+    const tr = event.target.closest('tr[data-ewe-id]');
+    if (!tr) return;
+    const id = Number(tr.dataset.eweId);
+    if (selected.has(id)) selected.delete(id);
+    else selected.add(id);
+    drawEwes();
+  });
+  selectAll.addEventListener('change', () => {
+    const query = searchInput.value.trim().toLowerCase();
+    ewes
+      .filter((a) => !query || a.tag_number.toLowerCase().includes(query) || (a.name || '').toLowerCase().includes(query))
+      .forEach((a) => (selectAll.checked ? selected.add(a.id) : selected.delete(a.id)));
+    drawEwes();
+  });
+  livestockMatingDraft = () => ({ batchId: batchSelect.value, eweIds: [...selected] });
+  await loadEwes();
+
+  dataFormEl?.querySelector('.form-actions')?.classList.add('hidden');
+  dataFormFieldsEl.querySelector('#gr-cancel-btn')?.addEventListener('click', closeDataForm);
+}
+
+async function saveLivestockMatingDoc() {
+  const { batchId, eweIds } = livestockMatingDraft();
+  const ramId = dataFormFieldsEl.querySelector('#doc-field-ram').value;
+  if (!batchId) throw new Error('Partiya tanlanishi shart.');
+  if (!eweIds.length) throw new Error("Kamida bitta qo'yni tanlang.");
+  await apiRequest(`/api/livestock-batches/${batchId}/matings`, {
+    method: 'POST',
+    body: JSON.stringify({
+      eweIds,
+      ramId: ramId ? Number(ramId) : null,
+      matingDate: dataFormFieldsEl.querySelector('#doc-field-date').value,
+      expectedBirthDate: dataFormFieldsEl.querySelector('#doc-field-expected').value,
+    }),
+  });
+}
+
+async function renderLivestockBirthFormFields() {
+  if (!dataFormFieldsEl) return;
+  const pregnant = await apiRequest('/api/livestock-matings?status=pregnant');
+  const today = todayDateInputValue();
+
+  dataFormFieldsEl.innerHTML = html`
+    <div class="gr-layout">
+      <div class="gr-header-col">
+        <div class="gr-header-grid">
+          <div class="form-field gr-full-row">
+            <label for="doc-field-mating">Qo'y (bo'g'oz)</label>
+            <select id="doc-field-mating" required>
+              <option value="">Tanlang...</option>
+              ${pregnant.map(
+                (m) =>
+                  html`<option value="${m.id}">${m.ewe_tag} ${m.ewe_name || ''} ← ${m.ram_tag || '?'} · tug'ish ${livestockDateLabel(m.expected_birth_date)}</option>`
+              )}
+            </select>
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-date">Tug'ilgan sana</label>
+            <input type="date" id="doc-field-date" value="${today}" required />
+          </div>
+          <p class="item-meta gr-full-row" id="doc-field-mating-info">${pregnant.length ? '' : "Bo'g'oz qo'y yo'q: avval Qochirish hujjatini kiriting."}</p>
+          <p class="item-meta gr-full-row">Onaning narxi ona va qo'zilarga teng bo'linadi. Raqam bo'sh qolsa dastur o'zi beradi.</p>
+        </div>
+        <div class="gr-actions">
+          <button type="submit" class="primary-btn">Saqlash</button>
+          <button type="button" class="secondary-btn" id="gr-cancel-btn">Bekor qilish</button>
+        </div>
+      </div>
+
+      <div class="gr-items-col">
+        <div class="gr-items-panel">
+          <label>Qo'zilar</label>
+          <div class="table-scroll">
+            <table class="items-table livestock-lamb-table">
+              <thead>
+                <tr>
+                  <th class="gr-item-index">№</th>
+                  <th>Maxsus raqami</th>
+                  <th>Nomi</th>
+                  <th>Jinsi</th>
+                  <th>Vazni, kg</th>
+                  <th>Rangi</th>
+                  <th>Izoh</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="doc-field-lambs"></tbody>
+            </table>
+          </div>
+          <button type="button" class="secondary-btn" id="doc-field-lamb-add">+ Qo'zi qo'shish</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const matingSelect = dataFormFieldsEl.querySelector('#doc-field-mating');
+  const infoEl = dataFormFieldsEl.querySelector('#doc-field-mating-info');
+  const lambsBody = dataFormFieldsEl.querySelector('#doc-field-lambs');
+
+  function lambRowHtml() {
+    return html`<tr>
+      <td class="gr-item-index"></td>
+      <td><input type="text" data-lamb="tag" placeholder="avtomatik" aria-label="Maxsus raqami" /></td>
+      <td><input type="text" data-lamb="name" aria-label="Nomi" /></td>
+      <td>
+        <select data-lamb="sex" aria-label="Jinsi">
+          <option value="qoy">Qo'y</option>
+          <option value="qochqor">Qo'chqor</option>
+        </select>
+      </td>
+      <td><input type="text" inputmode="decimal" data-lamb="weight" aria-label="Vazni" /></td>
+      <td><input type="text" data-lamb="color" aria-label="Rangi" /></td>
+      <td><input type="text" data-lamb="note" aria-label="Izoh" /></td>
+      <td><button type="button" class="item-icon-btn danger" data-lamb-remove="1" title="O'chirish" aria-label="O'chirish">${ICONS.trash}</button></td>
+    </tr>`;
+  }
+  function renumber() {
+    lambsBody.querySelectorAll('tr').forEach((tr, index) => {
+      tr.querySelector('.gr-item-index').textContent = String(index + 1);
+    });
+  }
+  function addLamb() {
+    lambsBody.insertAdjacentHTML('beforeend', String(lambRowHtml()));
+    renumber();
+  }
+  addLamb();
+  dataFormFieldsEl.querySelector('#doc-field-lamb-add').addEventListener('click', () => {
+    addLamb();
+    lambsBody.lastElementChild.querySelector('[data-lamb="name"]').focus();
+  });
+  lambsBody.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-lamb-remove]');
+    if (!button || lambsBody.children.length === 1) return;
+    button.closest('tr').remove();
+    renumber();
+  });
+  matingSelect.addEventListener('change', () => {
+    const m = pregnant.find((x) => String(x.id) === matingSelect.value);
+    infoEl.textContent = m
+      ? `${m.batch_name} · Qo'yilgan: ${livestockDateLabel(m.mating_date)} · Qo'chqor: ${m.ram_tag || '—'}`
+      : '';
+  });
+
+  dataFormEl?.querySelector('.form-actions')?.classList.add('hidden');
+  dataFormFieldsEl.querySelector('#gr-cancel-btn')?.addEventListener('click', closeDataForm);
+}
+
+async function saveLivestockBirthDoc() {
+  const matingId = dataFormFieldsEl.querySelector('#doc-field-mating').value;
+  if (!matingId) throw new Error("Bo'g'oz qo'yni tanlang.");
+  const lambs = [...dataFormFieldsEl.querySelectorAll('#doc-field-lambs tr')].map((tr) => {
+    const value = (key) => tr.querySelector(`[data-lamb="${key}"]`).value.trim();
+    return {
+      tagNumber: value('tag'),
+      name: value('name'),
+      sex: value('sex'),
+      weight: value('weight').replace(',', '.') || null,
+      color: value('color'),
+      note: value('note'),
+    };
+  });
+  await apiRequest(`/api/livestock-matings/${matingId}/birth`, {
+    method: 'PUT',
+    body: JSON.stringify({ birthDate: dataFormFieldsEl.querySelector('#doc-field-date').value, lambs }),
+  });
+}
+
+function renderLivestockMatingRow(row) {
+  const dateText =
+    row.status === 'born'
+      ? `Tug'ilgan: ${livestockDateLabel(row.birth_date)}`
+      : `Taxminiy tug'ish: ${livestockDateLabel(row.expected_birth_date)}`;
+  const li = document.createElement('li');
+  li.innerHTML = html`
+    <div class="item-main">
+      <span class="item-lead-icon" aria-hidden="true">${ICONS.usersRound}</span>
+      <div class="item-info">
+        <span class="item-title">
+          <span class="doc-type-badge">${LIVESTOCK_MATING_STATUS_LABELS[row.status]}</span>
+          ${row.ewe_tag} ${row.ewe_name || ''} ← ${row.ram_tag || "qo'chqor o'chirilgan"}
+        </span>
+        <span class="item-meta">${[row.batch_name, `Qo'yilgan: ${livestockDateLabel(row.mating_date)}`, dateText].join(' · ')}</span>
+      </div>
+    </div>
+    ${rowActionsHtml('doc-action', row._key, {
+      allowEdit: false,
+      allowDelete: canDo('delete'),
+      extraHtml:
+        row.status === 'pregnant' && canDo('edit')
+          ? String(html`<button type="button" class="secondary-btn small-btn" data-doc-action="fail" data-id="${row._key}">Bo'g'oz bo'lmadi</button>`)
+          : '',
+    })}
+  `;
+  return li;
+}
+
+function renderLivestockBirthRow(row) {
+  const lambs = row.lambs
+    .map((l) =>
+      [l.tag_number, `(${LIVESTOCK_SEX_LABELS[l.sex]}${l.birth_weight ? `, ${Number(l.birth_weight)} kg` : ''})`, l.died_at ? 'nobud' : '']
+        .filter(Boolean)
+        .join(' ')
+    )
+    .join(', ');
+  const li = document.createElement('li');
+  li.innerHTML = html`
+    <div class="item-main">
+      <span class="item-lead-icon" aria-hidden="true">${ICONS.usersRound}</span>
+      <div class="item-info">
+        <span class="item-title">${row.ewe_tag} ${row.ewe_name || ''} · ${row.lambs.length} ta qo'zi</span>
+        <span class="item-meta">${[row.batch_name, `Tug'ilgan: ${livestockDateLabel(row.birth_date)}`, `Ota: ${row.ram_tag || '—'}`].join(' · ')}</span>
+        <span class="item-meta">${lambs}</span>
+      </div>
+    </div>
+    ${docRowActionsHtml(row._key, { allowEdit: false })}
+  `;
+  return li;
+}
+
+function collectLivestockReceiptPayload() {
+  const batchId = dataFormFieldsEl.querySelector('#doc-field-batch').value;
+  const supplierId = dataFormFieldsEl.querySelector('#doc-field-supplier').value;
+  const note = dataFormFieldsEl.querySelector('#doc-field-note').value.trim();
+  return {
+    transactionDate: dataFormFieldsEl.querySelector('#doc-field-date').value,
+    livestockBatchId: batchId ? Number(batchId) : null,
+    supplierId: supplierId ? Number(supplierId) : null,
+    exchangeRate: Number.isFinite(receiptBaseRate) && receiptBaseRate > 0 ? receiptBaseRate : null,
+    lines: receiptLines
+      .filter((l) => l.animalId)
+      .map((l) => ({ animalId: Number(l.animalId), price: Number(parseAmountInputValue(l.price)) || 0 })),
+    keepLegacy: !!receiptLegacy,
+    note: note || null,
+    invoiceNumber: pendingInvoiceNumber,
+  };
+}
+
+function renderLivestockReceiptRow(row) {
+  const metaParts = [
+    row.invoice_number ? `№${row.invoice_number}` : null,
+    row.batch_name,
+    row.warehouse_name,
+    row.supplier_name,
+    dateFormatter.format(new Date(row.transaction_date)),
+  ].filter(Boolean);
+  const tags = row.lines.map((l) => l.tag_number);
+  const li = document.createElement('li');
+  li.innerHTML = html`
+    <div class="item-main">
+      <span class="item-lead-icon" aria-hidden="true">${ICONS.usersRound}</span>
+      <div class="item-info">
+        <span class="item-title">
+          ${row.legacy_head_count > 0 ? html`<span class="doc-type-badge">Eski partiya</span>` : ''}
+          ${row.head_count} bosh · ${amountFormatter.format(row.total_amount)} ${row.currency_name}${baseAmountSuffix(
+            row.total_amount_base,
+            row.base_currency_name,
+            row.currency_id,
+            row.base_currency_id
+          )}
+        </span>
+        <span class="item-meta">${metaParts.join(' · ')}</span>
+        ${tags.length || row.legacy_head_count > 0
+          ? html`<span class="item-meta">${[
+              tags.join(', '),
+              row.legacy_head_count > 0 ? `${row.legacy_head_count} bosh raqamsiz` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}</span>`
+          : ''}
+      </div>
+    </div>
+    ${docRowActionsHtml(row._key)}
+  `;
+  return li;
 }
 
 const LIVESTOCK_SEX_LABELS = { qoy: "Qo'y", qochqor: "Qo'chqor" };
@@ -7916,6 +9236,7 @@ function livestockDateLabel(dateValue) {
 }
 
 function livestockAnimalStatusLabel(animal) {
+  if (animal.died_at) return ['Nobud', livestockDateLabel(animal.died_at), animal.death_note].filter(Boolean).join(' · ');
   if (animal.livestock_sale_id) return `Sotilgan${animal.sale_invoice_number ? ` (№${animal.sale_invoice_number})` : ''}`;
   const parts = [];
   if (animal.is_pregnant) parts.push("Bo'g'oz");
@@ -7931,31 +9252,32 @@ function livestockAnimalCostLabel(animal) {
   if (animal.livestock_sale_id && animal.sale_price !== null) {
     parts.push(`Sotuv: ${amountFormatter.format(animal.sale_price)}`, `Foyda: ${amountFormatter.format(Number(animal.sale_price) - cost)}`);
   }
+  if (animal.died_at) parts.push(`Zarar: ${amountFormatter.format(cost)}`);
   return parts.join(' · ');
 }
 
-// Partiyani tahrirlash oynasidagi panel: raqam qo'shish, yaylovga chiqarish,
-// qo'chqorga qo'yish va tug'ish. Har bir amal o'zi serverga yoziladi, ya'ni
-// oynaning "Saqlash" tugmasini kutmaydi.
+const livestockAnimalGone = (animal) => !!(animal.livestock_sale_id || animal.died_at);
+
+// Partiyani tahrirlash oynasidagi panel: yaylovga chiqarish va nobud
+// bo'lish; qochirish va tug'ishlar faqat ko'rsatiladi (ular Hujjatlar >
+// Chorvachilik > Qochirish / Tug'ish hujjatlarida, hayvon qo'shish va narx -
+// Hayvon kirimida). Har bir amal o'zi serverga yoziladi, ya'ni oynaning "Saqlash"
+// tugmasini kutmaydi.
 async function renderLivestockAnimalsPanel(row) {
   const panel = document.createElement('div');
   panel.className = 'livestock-panel';
   const today = todayDateInputValue();
   const isYaylov = row.batch_type === 'yaylov';
   panel.innerHTML = html`
-    <h3 class="livestock-panel-title">Hayvonlar (raqam bo'yicha)</h3>
+    <h3 class="livestock-panel-title">Hayvonlar</h3>
     <p class="item-meta" data-role="stats"></p>
     <p class="form-error" data-role="error"></p>
-    <div class="form-row">
-      <div class="form-field"><label for="animal-pick">Hayvon (Ma'lumotlar bo'limidan)</label><select id="animal-pick"></select></div>
-      <div class="form-field"><label for="animal-price">Narxi (${row.currency_name})</label><input type="number" min="0" step="any" id="animal-price" /></div>
-    </div>
-    <button type="button" class="secondary-btn" data-action="add">+ Partiyaga qo'shish</button>
     <p class="item-meta livestock-warning" data-role="cost-warning"></p>
-    <div class="form-field"><label for="animal-search">Qidirish</label><input type="text" id="animal-search" placeholder="Raqam bo'yicha" /></div>
+    <div class="form-field"><label for="animal-search">Qidirish</label><input type="text" id="animal-search" placeholder="Raqam yoki nom bo'yicha" /></div>
     <label class="livestock-select-all"><input type="checkbox" data-role="select-all" /> Barchasini tanlash</label>
     <ul class="livestock-list" data-role="animals"></ul>
-    <button type="button" class="secondary-btn" data-action="save-prices">Narxlarni saqlash</button>
+    <h4 class="livestock-subtitle" data-role="lambs-title">Qo'zilar</h4>
+    <ul class="livestock-list" data-role="lambs"></ul>
     <p class="item-meta" data-role="selected"></p>
     <div class="${isYaylov ? '' : 'hidden'}">
       <div class="form-row">
@@ -7968,13 +9290,14 @@ async function renderLivestockAnimalsPanel(row) {
         <button type="button" class="secondary-btn" data-action="pasture-off">Yaylovdan qaytarish</button>
       </div>
     </div>
-    <h3 class="livestock-panel-title">Qo'chqorga qo'yish</h3>
+    <h3 class="livestock-panel-title">Nobud bo'lish</h3>
     <div class="form-row">
-      <div class="form-field"><label for="mating-ram">Qo'chqor</label><select id="mating-ram"></select></div>
-      <div class="form-field"><label for="mating-date">Qo'yilgan sana</label><input type="date" id="mating-date" value="${today}" /></div>
-      <div class="form-field"><label for="mating-expected">Taxminiy tug'ish</label><input type="date" id="mating-expected" value="${livestockAddDays(today, LIVESTOCK_DEFAULT_GESTATION_DAYS)}" /></div>
+      <div class="form-field"><label for="death-date">Sana</label><input type="date" id="death-date" value="${today}" /></div>
+      <div class="form-field"><label for="death-note">Sababi</label><input type="text" id="death-note" /></div>
     </div>
-    <button type="button" class="secondary-btn" data-action="mate">Tanlangan qo'ylarni qo'yish</button>
+    <button type="button" class="secondary-btn danger-outline" data-action="death">Tanlanganlar nobud bo'ldi</button>
+    <h3 class="livestock-panel-title">Qochirish va tug'ishlar</h3>
+    <p class="item-meta">Yangi qochirish va tug'ish: Hujjatlar &gt; Chorvachilik &gt; Qochirish / Tug'ish.</p>
     <ul class="livestock-list" data-role="matings"></ul>
   `;
   dataFormFieldsEl.appendChild(panel);
@@ -7982,59 +9305,77 @@ async function renderLivestockAnimalsPanel(row) {
   const errorEl = panel.querySelector('[data-role="error"]');
   const statsEl = panel.querySelector('[data-role="stats"]');
   const animalsEl = panel.querySelector('[data-role="animals"]');
+  const lambsEl = panel.querySelector('[data-role="lambs"]');
+  const lambsTitleEl = panel.querySelector('[data-role="lambs-title"]');
   const matingsEl = panel.querySelector('[data-role="matings"]');
   const selectedEl = panel.querySelector('[data-role="selected"]');
   const selectAllEl = panel.querySelector('[data-role="select-all"]');
   const searchEl = panel.querySelector('#animal-search');
-  const ramSelect = panel.querySelector('#mating-ram');
-  const matingDateEl = panel.querySelector('#mating-date');
-  const expectedEl = panel.querySelector('#mating-expected');
   const batchUrl = `/api/livestock-batches/${row.id}`;
   const selected = new Set();
-  const priceDrafts = new Map();
   let animals = [];
-
-  matingDateEl.addEventListener('change', () => {
-    if (matingDateEl.value) expectedEl.value = livestockAddDays(matingDateEl.value, LIVESTOCK_DEFAULT_GESTATION_DAYS);
-  });
 
   function visibleAnimals() {
     const query = searchEl.value.trim().toLowerCase();
-    return animals.filter((a) => !query || a.tag_number.toLowerCase().includes(query));
+    return animals.filter(
+      (a) => !query || a.tag_number.toLowerCase().includes(query) || (a.name || '').toLowerCase().includes(query)
+    );
   }
 
   function drawSelected() {
     selectedEl.textContent = selected.size ? `${selected.size} ta tanlandi` : '';
-    const selectable = visibleAnimals().filter((a) => !a.livestock_sale_id);
+    const selectable = visibleAnimals().filter((a) => !livestockAnimalGone(a));
     selectAllEl.checked = selectable.length > 0 && selectable.every((a) => selected.has(a.id));
+  }
+
+  function animalRowHtml(a) {
+    const parents = a.is_lamb ? [`Ona: ${a.mother_tag || '—'}`, a.father_tag ? `Ota: ${a.father_tag}` : null] : [];
+    const birth = a.is_lamb
+      ? [`Tug'ilgan: ${livestockDateLabel(a.birth_date)}`, a.birth_weight ? `${Number(a.birth_weight)} kg` : null]
+      : [];
+    return html`
+      <li class="${a.died_at ? 'livestock-dead' : ''}">
+        <label class="livestock-animal-row">
+          <input type="checkbox" data-animal-id="${a.id}" ${livestockAnimalGone(a) ? 'disabled' : ''} ${selected.has(a.id) ? 'checked' : ''} />
+          <span class="livestock-animal-info">
+            <span><strong>${a.tag_number}</strong> ${a.name || ''}</span>
+            <span class="item-meta">${[LIVESTOCK_SEX_LABELS[a.sex], a.breed, a.color, ...parents, ...birth, livestockAnimalStatusLabel(a)]
+              .filter(Boolean)
+              .join(' · ')}</span>
+            ${a.note ? html`<span class="item-meta">${a.note}</span>` : ''}
+          </span>
+          <span class="item-meta livestock-animal-cost">
+            ${livestockAnimalCostLabel(a)}
+            ${a.died_at ? html`<button type="button" class="livestock-link" data-undeath="${a.id}">Qaytarish</button>` : ''}
+          </span>
+        </label>
+      </li>
+    `;
   }
 
   function drawAnimals() {
     const rows = visibleAnimals();
-    animalsEl.innerHTML = rows.length
-      ? html`${rows.map(
-          (a) => html`
-            <li>
-              <label>
-                <input type="checkbox" data-animal-id="${a.id}" ${a.livestock_sale_id ? 'disabled' : ''} ${selected.has(a.id) ? 'checked' : ''} />
-                <strong>${a.tag_number}</strong> ${a.name || ''}
-                <span class="item-meta">${[LIVESTOCK_SEX_LABELS[a.sex], a.breed, a.color, livestockAnimalStatusLabel(a)].filter(Boolean).join(' · ')}</span>
-              </label>
-              <span class="item-meta">${livestockAnimalCostLabel(a)}</span>
-              ${a.livestock_sale_id
-                ? ''
-                : html`<input type="number" min="0" step="any" class="livestock-price" aria-label="Narxi" placeholder="Narxi" data-price-id="${a.id}" value="${priceDrafts.has(a.id) ? priceDrafts.get(a.id) : Number(a.purchase_cost) || ''}" />
-                    <button type="button" class="livestock-link danger" data-delete-animal="${a.id}">Partiyadan olish</button>`}
-            </li>
-          `
-        )}`
-      : html`<li class="item-meta">${animals.length ? 'Topilmadi' : "Hali hayvon tanlanmagan"}</li>`;
+    const adults = rows.filter((a) => !a.is_lamb);
+    const lambs = rows.filter((a) => a.is_lamb);
+    animalsEl.innerHTML = adults.length
+      ? html`${adults.map(animalRowHtml)}`
+      : html`<li class="item-meta">${animals.length ? 'Topilmadi' : 'Hali hayvon kirim qilinmagan'}</li>`;
+    lambsEl.innerHTML = html`${lambs.map(animalRowHtml)}`;
+    const hasLambs = animals.some((a) => a.is_lamb);
+    lambsTitleEl.classList.toggle('hidden', !hasLambs);
+    lambsEl.classList.toggle('hidden', !hasLambs);
     drawSelected();
   }
 
   function drawMatings(matings) {
     matingsEl.innerHTML = html`${matings.map((m) => {
-      const lambs = (m.lambs || []).map((l) => `${l.tag_number} (${LIVESTOCK_SEX_LABELS[l.sex]})`).join(', ');
+      const lambs = (m.lambs || [])
+        .map((l) =>
+          [l.tag_number, `(${LIVESTOCK_SEX_LABELS[l.sex]}${l.birth_weight ? `, ${Number(l.birth_weight)} kg` : ''})`, l.died_at ? 'nobud' : '']
+            .filter(Boolean)
+            .join(' ')
+        )
+        .join(', ');
       const dateText =
         m.status === 'born'
           ? `Tug'ilgan: ${livestockDateLabel(m.birth_date)}`
@@ -8046,58 +9387,34 @@ async function renderLivestockAnimalsPanel(row) {
             <span class="item-meta">${LIVESTOCK_MATING_STATUS_LABELS[m.status]} · Qo'yilgan: ${livestockDateLabel(m.mating_date)} · ${dateText}</span>
             ${lambs ? html`<span class="item-meta">Qo'zilar: ${lambs}</span>` : ''}
           </div>
-          <div class="livestock-actions">
-            ${m.status === 'pregnant'
-              ? html`<button type="button" class="livestock-link" data-birth="${m.id}">Tug'di</button>
-                  <button type="button" class="livestock-link" data-fail="${m.id}">Bekor qilish</button>`
-              : ''}
-            <button type="button" class="livestock-link danger" data-delete-mating="${m.id}">O'chirish</button>
-          </div>
-          <div class="livestock-birth-form hidden" data-birth-form="${m.id}">
-            <div class="form-row">
-              <div class="form-field"><label>Tug'ilgan sana</label><input type="date" data-field="date" value="${today}" /></div>
-              <div class="form-field"><label>Erkak qo'zilar raqami</label><input type="text" data-field="male" /></div>
-              <div class="form-field"><label>Urg'ochi qo'zilar raqami</label><input type="text" data-field="female" /></div>
-            </div>
-            <button type="button" class="secondary-btn" data-birth-save="${m.id}">Saqlash</button>
-          </div>
         </li>
       `;
     })}`;
   }
 
   async function reload() {
-    const [animalRows, matings, rams, available] = await Promise.all([
-      apiRequest(`${batchUrl}/animals`),
-      apiRequest(`${batchUrl}/matings`),
-      apiRequest('/api/livestock-rams'),
-      apiRequest('/api/livestock-animals-available'),
-    ]);
-    panel.querySelector('#animal-pick').innerHTML = available.length
-      ? html`<option value="">Tanlang...</option>${available.map(
-          (a) => html`<option value="${a.id}">${[a.tag_number, a.name, LIVESTOCK_SEX_LABELS[a.sex], a.breed, a.color].filter(Boolean).join(' · ')}</option>`
-        )}`
-      : "<option value=\"\">Bo'sh hayvon yo'q: Ma'lumotlar > Chorvachilik</option>";
+    const [animalRows, matings] = await Promise.all([apiRequest(`${batchUrl}/animals`), apiRequest(`${batchUrl}/matings`)]);
     animals = animalRows;
-    const sellable = new Set(animals.filter((a) => !a.livestock_sale_id).map((a) => a.id));
-    [...selected].forEach((id) => sellable.has(id) || selected.delete(id));
-    const unsold = animals.filter((a) => !a.livestock_sale_id);
+    const active = new Set(animals.filter((a) => !livestockAnimalGone(a)).map((a) => a.id));
+    [...selected].forEach((id) => active.has(id) || selected.delete(id));
+    const alive = animals.filter((a) => !livestockAnimalGone(a));
+    const sold = animals.filter((a) => a.livestock_sale_id).length;
+    const dead = animals.filter((a) => a.died_at).length;
     statsEl.textContent = [
-      `Raqamlangan: ${unsold.length} / ${row.remaining_head_count}`,
-      `Yaylovda: ${unsold.filter((a) => a.on_pasture).length}`,
-      `Bo'g'oz: ${unsold.filter((a) => a.is_pregnant).length}`,
-      `Sotilgan: ${animals.length - unsold.length}`,
-    ].join(' · ');
-    const pricedCount = animals.filter((a) => Number(a.purchase_cost) > 0).length;
+      `Bosh: ${alive.length}`,
+      `Yaylovda: ${alive.filter((a) => a.on_pasture).length}`,
+      `Bo'g'oz: ${alive.filter((a) => a.is_pregnant).length}`,
+      `Qo'zilar: ${alive.filter((a) => a.is_lamb).length}`,
+      `Sotilgan: ${sold}`,
+      dead ? `Nobud: ${dead}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    const unnumbered = row.head_count - animals.length;
     panel.querySelector('[data-role="cost-warning"]').textContent =
-      pricedCount === row.head_count
-        ? ''
-        : `Diqqat: ${row.head_count} boshdan ${pricedCount} tasi raqamlanib narxlangan. Hammasi narxlanmaguncha tannarx partiya bo'yicha hisoblanadi.`;
-    const ramValue = ramSelect.value;
-    ramSelect.innerHTML = rams.length
-      ? html`<option value="">Tanlang...</option>${rams.map((r) => html`<option value="${r.id}">${r.tag_number} (${r.animal_name})</option>`)}`
-      : "<option value=\"\">Avval qo'chqor raqamini qo'shing</option>";
-    ramSelect.value = ramValue;
+      unnumbered > 0
+        ? `Diqqat: ${unnumbered} bosh eski partiyadan raqamsiz qolgan. Hayvon kirimi hujjatida hayvonlarni tanlab narx yozing, shungacha tannarx partiya bo'yicha hisoblanadi.`
+        : '';
     drawAnimals();
     drawMatings(matings);
   }
@@ -8117,15 +9434,11 @@ async function renderLivestockAnimalsPanel(row) {
   searchEl.addEventListener('input', drawAnimals);
   selectAllEl.addEventListener('change', () => {
     visibleAnimals()
-      .filter((a) => !a.livestock_sale_id)
+      .filter((a) => !livestockAnimalGone(a))
       .forEach((a) => (selectAllEl.checked ? selected.add(a.id) : selected.delete(a.id)));
     drawAnimals();
   });
-  animalsEl.addEventListener('input', (event) => {
-    const id = Number(event.target.dataset.priceId);
-    if (id) priceDrafts.set(id, event.target.value);
-  });
-  animalsEl.addEventListener('change', (event) => {
+  panel.addEventListener('change', (event) => {
     const id = Number(event.target.dataset.animalId);
     if (!id) return;
     if (event.target.checked) selected.add(id);
@@ -8133,28 +9446,11 @@ async function renderLivestockAnimalsPanel(row) {
     drawSelected();
   });
 
-  panel.addEventListener('click', (event) => {
+  panel.addEventListener('click', async (event) => {
     const target = event.target.closest('button');
     if (!target) return;
-    const { action, deleteAnimal, birth, fail, deleteMating, birthSave } = target.dataset;
-    if (action === 'add') {
-      run(async () => {
-        const pickEl = panel.querySelector('#animal-pick');
-        const priceEl = panel.querySelector('#animal-price');
-        await send(`${batchUrl}/animals`, 'POST', {
-          animalId: pickEl.value ? Number(pickEl.value) : null,
-          purchaseCost: priceEl.value,
-        });
-        priceEl.value = '';
-      });
-    } else if (action === 'save-prices') {
-      run(async () => {
-        await send(`${batchUrl}/animals/prices`, 'PUT', {
-          prices: [...priceDrafts].map(([id, price]) => ({ id, price: Number(price) || 0 })),
-        });
-        priceDrafts.clear();
-      });
-    } else if (action === 'pasture-on') {
+    const { action, undeath } = target.dataset;
+    if (action === 'pasture-on') {
       run(() =>
         send(`${batchUrl}/animals/pasture`, 'PUT', {
           animalIds: [...selected],
@@ -8166,97 +9462,26 @@ async function renderLivestockAnimalsPanel(row) {
       );
     } else if (action === 'pasture-off') {
       run(() => send(`${batchUrl}/animals/pasture`, 'PUT', { animalIds: [...selected], onPasture: false }));
-    } else if (action === 'mate') {
+    } else if (action === 'death') {
+      if (!selected.size) {
+        errorEl.textContent = 'Avval hayvonni tanlang.';
+        return;
+      }
+      if (!(await showConfirm(`${selected.size} ta hayvon nobud bo'ldi deb belgilansinmi? Tannarxi zarar bo'lib yoziladi.`))) return;
       run(() =>
-        send(`${batchUrl}/matings`, 'POST', {
-          eweIds: [...selected],
-          ramId: ramSelect.value ? Number(ramSelect.value) : null,
-          matingDate: matingDateEl.value,
-          expectedBirthDate: expectedEl.value,
+        send(`${batchUrl}/animals/death`, 'PUT', {
+          animalIds: [...selected],
+          diedAt: panel.querySelector('#death-date').value,
+          note: panel.querySelector('#death-note').value,
         })
       );
-    } else if (deleteAnimal) {
-      run(() => send(`${batchUrl}/animals/${deleteAnimal}`, 'DELETE'));
-    } else if (birth) {
-      panel.querySelector(`[data-birth-form="${birth}"]`).classList.toggle('hidden');
-    } else if (fail) {
-      run(() => send(`/api/livestock-matings/${fail}/fail`, 'PUT'));
-    } else if (deleteMating) {
-      run(() => send(`/api/livestock-matings/${deleteMating}`, 'DELETE'));
-    } else if (birthSave) {
-      const form = panel.querySelector(`[data-birth-form="${birthSave}"]`);
-      run(() =>
-        send(`/api/livestock-matings/${birthSave}/birth`, 'PUT', {
-          birthDate: form.querySelector('[data-field="date"]').value,
-          maleTagsText: form.querySelector('[data-field="male"]').value,
-          femaleTagsText: form.querySelector('[data-field="female"]').value,
-        })
-      );
+    } else if (undeath) {
+      event.preventDefault();
+      run(() => send(`${batchUrl}/animals/${undeath}/death`, 'DELETE'));
     }
   });
 
   await run(async () => {});
-}
-
-function collectLivestockBatchPayload() {
-  const warehouseId = dataFormFieldsEl.querySelector('#doc-field-warehouse').value;
-  const regionId = dataFormFieldsEl.querySelector('#doc-field-region').value;
-  const supplierId = dataFormFieldsEl.querySelector('#doc-field-supplier').value;
-  const currencyId = dataFormFieldsEl.querySelector('#doc-field-currency').value;
-  const headCount = dataFormFieldsEl.querySelector('#doc-field-head-count').value;
-  const purchasePrice = parseAmountInputValue(dataFormFieldsEl.querySelector('#doc-field-purchase-price').value);
-  const purchaseAmount = parseAmountInputValue(dataFormFieldsEl.querySelector('#doc-field-purchase-amount').value);
-  const note = dataFormFieldsEl.querySelector('#doc-field-note').value.trim();
-
-  return {
-    transactionDate: dataFormFieldsEl.querySelector('#doc-field-date').value,
-    warehouseId: warehouseId ? Number(warehouseId) : null,
-    regionId: regionId ? Number(regionId) : null,
-    supplierId: supplierId ? Number(supplierId) : null,
-    currencyId: currencyId ? Number(currencyId) : null,
-    animalName: dataFormFieldsEl.querySelector('#doc-field-animal-name').value.trim(),
-    batchType: dataFormFieldsEl.querySelector('#doc-field-batch-type').value,
-    headCount: headCount ? Number(headCount) : null,
-    purchasePrice: purchasePrice ? Number(purchasePrice) : null,
-    purchaseAmount: purchaseAmount ? Number(purchaseAmount) : null,
-    // batchBaseRate har doim "1 hujjat valyutasi = ? kompaniya valyutasi"
-    // haqiqiy qiymatini saqlaydi - maydonda teskari (katta son) ko'rsatilgan
-    // bo'lsa ham (qarang: renderLivestockBatchFormFields > batchRateInverted).
-    exchangeRate: Number.isFinite(batchBaseRate) && batchBaseRate > 0 ? batchBaseRate : null,
-    note: note || null,
-    invoiceNumber: pendingInvoiceNumber,
-  };
-}
-
-function renderLivestockBatchRow(row) {
-  const metaParts = [
-    row.invoice_number ? `№${row.invoice_number}` : null,
-    row.warehouse_name,
-    row.region_name,
-    row.supplier_name,
-    LIVESTOCK_BATCH_TYPE_LABELS[row.batch_type],
-    dateFormatter.format(new Date(row.transaction_date)),
-  ].filter(Boolean);
-  const li = document.createElement('li');
-  li.innerHTML = html`
-    <div class="item-main">
-      <span class="item-lead-icon" aria-hidden="true">${ICONS.usersRound}</span>
-      <div class="item-info">
-        <span class="item-title">
-          ${row.status === 'closed' ? html`<span class="doc-type-badge">Yopilgan</span>` : ''}
-          ${row.animal_name} · ${row.remaining_head_count}/${row.head_count} bosh · ${amountFormatter.format(row.purchase_amount)} ${row.currency_name}${baseAmountSuffix(
-            row.purchase_amount_base,
-            row.base_currency_name,
-            row.currency_id,
-            row.base_currency_id
-          )}
-        </span>
-        <span class="item-meta">${metaParts.join(' · ')}</span>
-      </div>
-    </div>
-    ${docRowActionsHtml(row._key)}
-  `;
-  return li;
 }
 
 async function loadActiveBatchCheckboxes(container, regionId, selectedIds) {
@@ -8311,45 +9536,95 @@ async function renderLivestockExpenseFormFields(row) {
   ]);
   const today = todayDateInputValue();
 
+  // Hayvon kirimi bilan bir xil qolip: chapda xarajat, o'ngda partiyalar
+  // jadvali (belgilanganlariga summa taqsimlanadi).
   dataFormFieldsEl.innerHTML = html`
-    <div class="form-row">
-      ${
-        currentDocInvoiceNumber(row)
-          ? html`<div class="form-field"><label for="doc-field-invoice">Faktura raqami</label><input type="text" id="doc-field-invoice" value="№${currentDocInvoiceNumber(row)}" disabled /></div>`
-          : ''
-      }
-      <div class="form-field"><label for="doc-field-date">Sana</label><input type="date" id="doc-field-date" required /></div>
-      ${orgCascadeCompanyBranchHtml('doc-field')}
-      <div class="form-field"><label for="doc-field-region">Hudud</label>
-        <select id="doc-field-region" required disabled><option value="">Avval filialni tanlang</option></select>
+    <div class="gr-layout">
+      <div class="gr-header-col">
+        <div class="gr-header-grid">
+          ${
+            currentDocInvoiceNumber(row)
+              ? html`<div class="form-field">
+                  <label for="doc-field-invoice">Faktura raqami</label>
+                  <input type="text" id="doc-field-invoice" value="№${currentDocInvoiceNumber(row)}" disabled />
+                </div>`
+              : ''
+          }
+          <div class="form-field">
+            <label for="doc-field-date">Sana</label>
+            <input type="date" id="doc-field-date" required />
+          </div>
+          ${orgCascadeCompanyBranchHtml('doc-field')}
+          <div class="form-field gr-full-row">
+            <label for="doc-field-region">Hudud</label>
+            <select id="doc-field-region" required disabled><option value="">Avval filialni tanlang</option></select>
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-cash">Kassa</label>
+            <select id="doc-field-cash" required>
+              <option value="">Tanlang...</option>
+              ${passiveOptions(cashRegisters, row?.cash_register_id).map((c) => html`<option value="${c.id}">${c.name}</option>`)}
+            </select>
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-expense-type">Xarajat turi</label>
+            <select id="doc-field-expense-type" required><option value="">Tanlang...</option></select>
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-expense-name">Xarajat nomi</label>
+            <select id="doc-field-expense-name"><option value="">Tanlanmagan</option></select>
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-amount">Summa</label>
+            <input type="text" inputmode="decimal" id="doc-field-amount" required />
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-split-method">Taqsimlash usuli</label>
+            <select id="doc-field-split-method" required>
+              <option value="equal">Partiya soniga teng</option>
+              <option value="per_head">Bosh soniga proporsional</option>
+            </select>
+          </div>
+          <div class="form-field gr-full-row">
+            <label for="doc-field-note">Izoh</label>
+            <input type="text" id="doc-field-note" />
+          </div>
+        </div>
+        <div class="gr-actions">
+          <button type="submit" class="primary-btn">Saqlash</button>
+          <button type="button" class="secondary-btn" id="gr-cancel-btn">Bekor qilish</button>
+        </div>
       </div>
-      <div class="form-field"><label for="doc-field-cash">Kassa</label>
-        <select id="doc-field-cash" required>
-          <option value="">Tanlang...</option>
-          ${passiveOptions(cashRegisters, row?.cash_register_id).map((c) => html`<option value="${c.id}">${c.name}</option>`)}
-        </select>
+
+      <div class="gr-items-col">
+        <div class="gr-items-panel">
+          <label>Aktiv partiyalar</label>
+          <p class="item-meta" id="doc-field-batches-hint"></p>
+          <div class="table-scroll">
+            <table class="items-table livestock-batch-pick-table">
+              <thead>
+                <tr>
+                  <th class="lb-pick-check"><input type="checkbox" id="doc-field-batches-all" aria-label="Barchasini tanlash" /></th>
+                  <th>Partiya</th>
+                  <th>Ombor</th>
+                  <th>Bosh soni</th>
+                  <th>Ulushi</th>
+                </tr>
+              </thead>
+              <tbody id="doc-field-batches"></tbody>
+              <tfoot>
+                <tr>
+                  <th></th>
+                  <th colspan="2" id="doc-field-batches-selected"></th>
+                  <th id="doc-field-batches-heads"></th>
+                  <th id="doc-field-batches-total"></th>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
       </div>
     </div>
-    <div class="form-row">
-      <div class="form-field"><label for="doc-field-expense-type">Xarajat turi</label>
-        <select id="doc-field-expense-type" required><option value="">Tanlang...</option></select>
-      </div>
-      <div class="form-field"><label for="doc-field-expense-name">Xarajat nomi</label>
-        <select id="doc-field-expense-name"><option value="">Tanlanmagan</option></select>
-      </div>
-    </div>
-    <div class="form-row">
-      <div class="form-field"><label for="doc-field-amount">Summa</label><input type="text" inputmode="decimal" id="doc-field-amount" required /></div>
-      <div class="form-field"><label for="doc-field-split-method">Taqsimlash usuli</label>
-        <select id="doc-field-split-method" required>
-          <option value="equal">Partiya soniga teng</option>
-          <option value="per_head">Bosh soniga proporsional</option>
-        </select>
-      </div>
-    </div>
-    <div class="form-field"><label>Aktiv partiyalar</label><div id="doc-field-batches"></div></div>
-    <div id="doc-field-split-preview" class="item-meta"></div>
-    <div class="form-field"><label for="doc-field-note">Izoh</label><input type="text" id="doc-field-note" /></div>
   `;
 
   dataFormFieldsEl.querySelector('#doc-field-date').value = row ? row.transaction_date.slice(0, 10) : today;
@@ -8360,8 +9635,9 @@ async function renderLivestockExpenseFormFields(row) {
   const expenseNameSelect = dataFormFieldsEl.querySelector('#doc-field-expense-name');
   const amountInput = dataFormFieldsEl.querySelector('#doc-field-amount');
   const splitMethodSelect = dataFormFieldsEl.querySelector('#doc-field-split-method');
-  const batchesContainer = dataFormFieldsEl.querySelector('#doc-field-batches');
-  const splitPreviewEl = dataFormFieldsEl.querySelector('#doc-field-split-preview');
+  const batchesBody = dataFormFieldsEl.querySelector('#doc-field-batches');
+  const selectAllEl = dataFormFieldsEl.querySelector('#doc-field-batches-all');
+  const hintEl = dataFormFieldsEl.querySelector('#doc-field-batches-hint');
   wireOrgCascade({
     container: dataFormFieldsEl,
     idPrefix: 'doc-field',
@@ -8400,25 +9676,68 @@ async function renderLivestockExpenseFormFields(row) {
   );
 
   let activeBatches = [];
+  const checkedIds = () => new Set(collectSelectedBatchIds(batchesBody));
+
+  // Ulush faqat belgilangan partiyalarga hisoblanadi - serverdagi
+  // computeSplitAllocations bilan bir xil.
   function renderSplitPreview() {
-    const totalAmount = parseAmountInputValue(amountInput.value);
-    const preview = computeLivestockSplitPreview(totalAmount, activeBatches, splitMethodSelect.value);
-    splitPreviewEl.innerHTML = preview.length
-      ? preview
-          .map((p) => html`<div>${p.batch.animal_name || p.batch.warehouse_name || `Partiya #${p.batch.id}`}: ${amountFormatter.format(p.amount)}</div>`)
-          .join('')
+    const checked = checkedIds();
+    const chosen = activeBatches.filter((b) => checked.has(b.id));
+    const preview = computeLivestockSplitPreview(parseAmountInputValue(amountInput.value), chosen, splitMethodSelect.value);
+    const shareById = new Map(preview.map((p) => [p.batch.id, p.amount]));
+    batchesBody.querySelectorAll('tr[data-batch-id]').forEach((tr) => {
+      const id = Number(tr.dataset.batchId);
+      tr.classList.toggle('lb-pick-selected', checked.has(id));
+      tr.querySelector('.lb-pick-share').textContent = shareById.has(id) ? amountFormatter.format(shareById.get(id)) : '';
+    });
+    dataFormFieldsEl.querySelector('#doc-field-batches-selected').textContent = activeBatches.length
+      ? `${chosen.length} / ${activeBatches.length} ta partiya tanlandi`
       : '';
+    dataFormFieldsEl.querySelector('#doc-field-batches-heads').textContent = chosen.length
+      ? `${chosen.reduce((sum, b) => sum + Number(b.remaining_head_count), 0)} bosh`
+      : '';
+    dataFormFieldsEl.querySelector('#doc-field-batches-total').textContent = preview.length
+      ? amountFormatter.format(preview.reduce((sum, p) => sum + p.amount, 0))
+      : '';
+    selectAllEl.checked = activeBatches.length > 0 && chosen.length === activeBatches.length;
+  }
+
+  async function reloadBatches(preserveIds) {
+    activeBatches = regionSelect.value ? await apiRequest(`/api/livestock-batches?regionId=${regionSelect.value}&status=active`) : [];
+    hintEl.textContent = !regionSelect.value
+      ? 'Avval Hududni tanlang'
+      : !activeBatches.length
+      ? "Bu Hududda aktiv partiya yo'q"
+      : '';
+    hintEl.classList.toggle('hidden', !hintEl.textContent);
+    batchesBody.innerHTML = html`${activeBatches.map(
+      (b) => html`<tr data-batch-id="${b.id}">
+        <td class="lb-pick-check"><input type="checkbox" value="${b.id}" ${preserveIds.includes(b.id) ? 'checked' : ''} aria-label="${b.animal_name}" /></td>
+        <td>${b.animal_name}</td>
+        <td>${b.warehouse_name}</td>
+        <td>${b.remaining_head_count}</td>
+        <td class="lb-pick-share"></td>
+      </tr>`
+    )}`;
+    renderSplitPreview();
   }
 
   const selectedBatchIds = row ? (row.allocations || []).map((a) => a.batchId) : [];
-  async function reloadBatches(preserveIds) {
-    await loadActiveBatchCheckboxes(batchesContainer, regionSelect.value, preserveIds);
-    activeBatches = regionSelect.value ? await apiRequest(`/api/livestock-batches?regionId=${regionSelect.value}&status=active`) : [];
-    batchesContainer.querySelectorAll('input[type="checkbox"]').forEach((cb) => cb.addEventListener('change', renderSplitPreview));
-    renderSplitPreview();
-  }
   await reloadBatches(selectedBatchIds);
   regionSelect.addEventListener('change', () => reloadBatches([]));
+  batchesBody.addEventListener('change', renderSplitPreview);
+  // Qatorning istalgan joyini bosish ham belgilaydi.
+  batchesBody.addEventListener('click', (event) => {
+    if (event.target.matches('input')) return;
+    const checkbox = event.target.closest('tr')?.querySelector('input[type="checkbox"]');
+    if (!checkbox) return;
+    checkbox.checked = !checkbox.checked;
+    renderSplitPreview();
+  });
+  selectAllEl.addEventListener('change', () => {
+    batchesBody.querySelectorAll('input[type="checkbox"]').forEach((cb) => (cb.checked = selectAllEl.checked));
+    renderSplitPreview();
+  });
   amountInput.addEventListener('input', renderSplitPreview);
   splitMethodSelect.addEventListener('change', renderSplitPreview);
 
@@ -8426,6 +9745,9 @@ async function renderLivestockExpenseFormFields(row) {
   setupAmountInput(amountInput, row ? row.total_amount : '');
   dataFormFieldsEl.querySelector('#doc-field-note').value = row ? row.note || '' : '';
   renderSplitPreview();
+
+  dataFormEl?.querySelector('.form-actions')?.classList.add('hidden');
+  dataFormFieldsEl.querySelector('#gr-cancel-btn')?.addEventListener('click', closeDataForm);
 }
 
 function collectLivestockExpensePayload() {
@@ -8671,6 +9993,10 @@ async function renderLivestockSaleFormFields(row) {
     const unnumbered = batch ? batch.remaining_head_count - animals.length : 0;
     saleWarningEl.textContent = animals.length && unnumbered > 0 ? `Diqqat: ${unnumbered} bosh raqamlanmagan.` : '';
     saleAnimalsWrap.classList.toggle('hidden', !animals.length);
+    // Hamma bosh raqamlangan bo'lsa sotuv faqat hayvon bo'yicha: har biriga narx.
+    const perAnimalOnly = animals.length > 0 && unnumbered <= 0;
+    saleHeadCountInput.readOnly = perAnimalOnly;
+    saleAmountInput.readOnly = perAnimalOnly;
   }
   function refreshSaleTotals() {
     const checked = [...saleAnimalsEl.querySelectorAll('input[type="checkbox"]:checked')];
@@ -9225,7 +10551,7 @@ async function loadDocList() {
   const isRegionTransfer = activeDocType === 'region-transfer';
   const isProfitDistribution = activeDocType === 'profit-distribution';
   const isInvestorOffset = activeDocType === 'investor-offset';
-  const isLivestockBatch = activeDocType === 'livestock-batch';
+  const isLivestockReceipt = activeDocType === 'livestock-receipt';
   const isLivestockExpense = activeDocType === 'livestock-expense';
   const isLivestockProductExpense = activeDocType === 'livestock-product-expense';
   const isLivestockSale = activeDocType === 'livestock-sale';
@@ -9233,9 +10559,12 @@ async function loadDocList() {
   const isCargoTrip = activeDocType === 'cargo-trip';
   const isCargoTripExpense = activeDocType === 'cargo-trip-expense';
 
+  const breedingDoc = LIVESTOCK_BREEDING_DOC_TYPES[activeDocType];
   let rows;
-  if (isLivestockBatch) {
-    rows = (await apiRequest('/api/livestock-batches')).map((r) => ({ ...r, _key: String(r.id) }));
+  if (breedingDoc) {
+    rows = (await breedingDoc.list()).map((r) => ({ ...r, _key: String(r.id) }));
+  } else if (isLivestockReceipt) {
+    rows = (await apiRequest('/api/livestock-receipts')).map((r) => ({ ...r, _key: String(r.id) }));
   } else if (isLivestockExpense) {
     rows = (await apiRequest('/api/livestock-expenses')).map((r) => ({ ...r, _key: String(r.id) }));
   } else if (isLivestockProductExpense) {
@@ -9309,7 +10638,9 @@ async function loadDocList() {
   }
   docEmptyEl.classList.add('hidden');
   rows.forEach((row) => {
-    const li = isOpeningDebt
+    const li = breedingDoc
+      ? breedingDoc.row(row)
+      : isOpeningDebt
       ? renderDebtRow(row)
       : isOpeningBalance
       ? renderOpeningBalanceRow(row)
@@ -9325,8 +10656,8 @@ async function loadDocList() {
       ? renderGoodsReceiptRow(row)
       : isSale
       ? renderSaleRow(row)
-      : isLivestockBatch
-      ? renderLivestockBatchRow(row)
+      : isLivestockReceipt
+      ? renderLivestockReceiptRow(row)
       : isLivestockExpense
       ? renderLivestockExpenseRow(row)
       : isLivestockProductExpense
@@ -9402,6 +10733,20 @@ async function handleDocListClick(event) {
     return;
   }
 
+  const breedingDoc = LIVESTOCK_BREEDING_DOC_TYPES[activeDocType];
+  if (breedingDoc && (action === 'delete' || action === 'fail')) {
+    const confirmText = action === 'fail' ? `${row.ewe_tag} bo'g'oz bo'lmadi deb belgilansinmi?` : breedingDoc.deleteMessage(row);
+    if (!(await showConfirm(confirmText))) return;
+    try {
+      if (action === 'fail') await apiRequest(`/api/livestock-matings/${row.id}/fail`, { method: 'PUT' });
+      else await apiRequest(breedingDoc.deleteUrl(row), { method: 'DELETE' });
+      await loadDocList();
+    } catch (error) {
+      alert(error.message);
+    }
+    return;
+  }
+
   if (action === 'delete') {
     const isOpeningBalance = activeDocType === 'opening-balance';
     const isOpeningDebt = activeDocType === 'opening-debt';
@@ -9415,7 +10760,7 @@ async function handleDocListClick(event) {
     const isRegionTransfer = activeDocType === 'region-transfer';
     const isProfitDistribution = activeDocType === 'profit-distribution';
     const isInvestorOffset = activeDocType === 'investor-offset';
-    const isLivestockBatch = activeDocType === 'livestock-batch';
+    const isLivestockReceipt = activeDocType === 'livestock-receipt';
     const isLivestockExpense = activeDocType === 'livestock-expense';
     const isLivestockProductExpense = activeDocType === 'livestock-product-expense';
     const isLivestockSale = activeDocType === 'livestock-sale';
@@ -9434,8 +10779,8 @@ async function handleDocListClick(event) {
       ? `${amountFormatter.format(row.from_amount)} ${row.from_currency_name}`
       : isRegionTransfer
       ? `${amountFormatter.format(row.amount)} ${row.currency_name}`
-      : isLivestockBatch
-      ? `${amountFormatter.format(row.purchase_amount)} ${row.currency_name}`
+      : isLivestockReceipt
+      ? `${amountFormatter.format(row.total_amount)} ${row.currency_name}`
       : isLivestockExpense || isLivestockProductExpense
       ? `${amountFormatter.format(row.total_amount)}`
       : isLivestockSale
@@ -9469,8 +10814,8 @@ async function handleDocListClick(event) {
         ? '/api/profit-distributions'
         : isInvestorOffset
         ? '/api/investor-offsets'
-        : isLivestockBatch
-        ? '/api/livestock-batches'
+        : isLivestockReceipt
+        ? '/api/livestock-receipts'
         : isLivestockExpense
         ? '/api/livestock-expenses'
         : isLivestockProductExpense
@@ -9497,7 +10842,7 @@ async function handleDocListClick(event) {
         isFixedAssetDepreciation ||
         isProfitDistribution ||
         isInvestorOffset ||
-        isLivestockBatch ||
+        isLivestockReceipt ||
         isLivestockExpense ||
         isLivestockProductExpense ||
         isLivestockSale ||
@@ -9515,7 +10860,7 @@ async function handleDocListClick(event) {
   }
 }
 
-const LIVESTOCK_NO_EDIT_DOC_TYPES = new Set(['livestock-sale', 'livestock-grazing']);
+const LIVESTOCK_NO_EDIT_DOC_TYPES = new Set(['livestock-sale', 'livestock-grazing', 'livestock-mating', 'livestock-birth']);
 
 async function handleDocListDblClick(event) {
   if (event.target.closest('[data-doc-action]')) return;
@@ -9571,6 +10916,10 @@ async function refreshCurrentView() {
         await loadCashFlowTimeline();
       } else if (activeReportsTab === 'livestock') {
         await loadLivestockBatchesReport();
+      } else if (activeReportsTab === 'breeding') {
+        await loadLivestockBreedingReport();
+      } else if (activeReportsTab === 'animals') {
+        await loadLivestockAnimalsReport();
       } else if (activeReportsTab === 'product-ledger') {
         await loadProductLedger();
       } else if (activeReportsTab === 'cash-ledger') {

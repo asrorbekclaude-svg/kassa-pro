@@ -250,7 +250,9 @@ const getNextSaleInvoiceNumber = makeInvoiceNumberGetter('sale_invoice_number_se
 const getNextFixedAssetPurchaseInvoiceNumber = makeInvoiceNumberGetter('fixed_asset_purchase_invoice_number_seq');
 const getNextFixedAssetOpeningBalanceInvoiceNumber = makeInvoiceNumberGetter('fixed_asset_opening_balance_invoice_number_seq');
 const getNextFixedAssetDepreciationInvoiceNumber = makeInvoiceNumberGetter('fixed_asset_depreciation_invoice_number_seq');
-const getNextLivestockBatchInvoiceNumber = makeInvoiceNumberGetter('livestock_batch_invoice_number_seq');
+// Hayvon kirimi eski Partiya hujjati ketma-ketligini davom ettiradi:
+// ko'chirilgan partiyalar o'z raqami bilan kirimga aylangan.
+const getNextLivestockReceiptInvoiceNumber = makeInvoiceNumberGetter('livestock_batch_invoice_number_seq');
 const getNextLivestockExpenseInvoiceNumber = makeInvoiceNumberGetter('livestock_expense_invoice_number_seq');
 const getNextLivestockProductExpenseInvoiceNumber = makeInvoiceNumberGetter('livestock_product_expense_invoice_number_seq');
 const getNextLivestockSaleInvoiceNumber = makeInvoiceNumberGetter('livestock_sale_invoice_number_seq');
@@ -816,6 +818,7 @@ const AUDITABLE_RESOURCES = {
   'goods-receipts': 'goods_receipts',
   sales: 'sales',
   'livestock-batches': 'livestock_batches',
+  'livestock-receipts': 'livestock_receipts',
   'livestock-expenses': 'livestock_expenses',
   'livestock-product-expenses': 'livestock_product_expenses',
   'livestock-grazing-logs': 'livestock_grazing_logs',
@@ -1484,8 +1487,37 @@ registerLookupResource({
   orgScope: 'regionParent',
 });
 registerLookupResource({ route: 'currencies', table: 'currencies', orgScope: 'companyShared' });
-// Hayvon kartasi: Maxsus raqami kompaniya ichida takrorlanmaydi. Partiyaga
-// biriktirish va narx - /api/livestock-batches/:id/animals orqali.
+// Hayvon kartasi: Maxsus raqami kompaniya ichida takrorlanmaydi va bo'sh
+// qoldirilsa dastur o'zi keyingisini beradi. Partiyaga biriktirish va narx -
+// Hayvon kirimi hujjati orqali.
+// Keyingi raqam: kompaniyadagi eng katta "harf + son" raqamdan bitta keyin,
+// prefiks va nollar soni saqlanadi (A0012 -> A0013).
+async function nextLivestockAnimalTag(companyId) {
+  const result = await pool.query('SELECT tag_number FROM livestock_animals WHERE company_id = $1', [companyId]);
+  let best = null;
+  for (const { tag_number: tag } of result.rows) {
+    const match = /^(\D*)(\d+)$/.exec(tag);
+    if (!match) continue;
+    const number = Number(match[2]);
+    if (!best || number > best.number) best = { prefix: match[1], number, width: match[2].length };
+  }
+  if (!best) return 'A0001';
+  return best.prefix + String(best.number + 1).padStart(best.width, '0');
+}
+
+app.get('/api/livestock-animals-next-tag', requireAuth, async (req, res) => {
+  if (req.userCompanyId === null) return res.json({ tagNumber: '' });
+  res.json({ tagNumber: await nextLivestockAnimalTag(req.userCompanyId) });
+});
+
+app.post('/api/livestock-animals', requireAuth, async (req, res, next) => {
+  const body = req.body || {};
+  if (!String(body.tagNumber || '').trim() && req.userCompanyId !== null) {
+    req.body = { ...body, tagNumber: await nextLivestockAnimalTag(req.userCompanyId) };
+  }
+  next();
+});
+
 registerLookupResource({
   route: 'livestock-animals',
   table: 'livestock_animals',
@@ -1507,7 +1539,7 @@ registerLookupResource({
   ],
   beforeDelete: async (id) => {
     const result = await pool.query('SELECT livestock_batch_id FROM livestock_animals WHERE id = $1', [id]);
-    return result.rows[0]?.livestock_batch_id ? 'Bu hayvon partiyada, avval partiyadan oling.' : null;
+    return result.rows[0]?.livestock_batch_id ? 'Bu hayvon kirim hujjatida, avval kirimdan oling.' : null;
   },
 });
 
@@ -2711,7 +2743,7 @@ const INVOICE_NUMBER_GETTERS = {
   'fixed-asset-purchase': getNextFixedAssetPurchaseInvoiceNumber,
   'fixed-asset-opening-balance': getNextFixedAssetOpeningBalanceInvoiceNumber,
   'fixed-asset-depreciation': getNextFixedAssetDepreciationInvoiceNumber,
-  'livestock-batch': getNextLivestockBatchInvoiceNumber,
+  'livestock-receipt': getNextLivestockReceiptInvoiceNumber,
   'livestock-expense': getNextLivestockExpenseInvoiceNumber,
   'livestock-product-expense': getNextLivestockProductExpenseInvoiceNumber,
   'livestock-sale': getNextLivestockSaleInvoiceNumber,
@@ -2965,6 +2997,20 @@ async function isExistingConversionAllowed(userId, conversionId) {
     .every((id) => allowedIds.some((allowed) => String(allowed) === String(id)));
 }
 
+// Boshqa hujjat (Partiya xarajati, Reys, Reys rasxodi) yaratgan kassa yozuvi.
+// Bunday yozuv faqat o'z hujjati orqali o'zgaradi - aks holda kassa summasi
+// partiyaga taqsimlangan summadan ajralib, Balansda farq chiqaradi.
+const LINKED_DOC_TRANSACTION_SQL = `(
+  EXISTS (SELECT 1 FROM livestock_expenses le WHERE le.cash_transaction_id = ct.id)
+  OR EXISTS (SELECT 1 FROM cargo_trips cgt WHERE cgt.cash_transaction_id = ct.id)
+  OR EXISTS (SELECT 1 FROM cargo_trip_expenses cte WHERE cte.cash_transaction_id = ct.id)
+)`;
+
+async function isLinkedDocTransaction(id) {
+  const result = await pool.query(`SELECT ${LINKED_DOC_TRANSACTION_SQL} AS linked FROM cash_transactions ct WHERE ct.id = $1`, [id]);
+  return Boolean(result.rows[0]?.linked);
+}
+
 app.get('/api/cash-transactions', requireAuth, async (req, res) => {
   const { type, counterpartyType, incomeCategory, expenseOnly } = req.query;
   const conditions = [];
@@ -2990,6 +3036,9 @@ app.get('/api/cash-transactions', requireAuth, async (req, res) => {
   // bo'lib chiqib, foydalanuvchi aytgan "xarajatlar aralashib ketishi"
   // muammosini yana keltirib chiqarardi.
   conditions.push('NOT EXISTS (SELECT 1 FROM region_transfers rt WHERE rt.from_transaction_id = ct.id OR rt.to_transaction_id = ct.id)');
+  // Partiya xarajati, Reys va Reys rasxodining kassa yozuvi ham xuddi shunday -
+  // o'z hujjati ro'yxatida ko'rinadi, Xarajatlar/Kirimlarga aralashmaydi.
+  conditions.push(`NOT ${LINKED_DOC_TRANSACTION_SQL}`);
   // "Faqat xarajat" filtri (?expenseOnly=1) - "Xarajat" ro'yxatiga chiqim
   // hujjatlari ichidan FAQAT haqiqiy xarajatlar chiqishi kerak, quyidagi
   // ikkitasi emas: (1) kontragentga (yuk beruvchi/mijoz/jismoniy shaxs/
@@ -3174,6 +3223,10 @@ app.put('/api/cash-transactions/:id', requireAuth, requireDocPermission('edit'),
     res.status(403).json({ error: 'Bu Kontragent sizning kompaniyangizga tegishli emas.' });
     return;
   }
+  if (await isLinkedDocTransaction(req.params.id)) {
+    res.status(400).json({ error: 'Bu yozuv Partiya xarajati yoki Reys hujjatiga tegishli - o‘sha hujjatdan tahrirlang.' });
+    return;
+  }
   const isKapital = body.docType === 'kirim' && !body.counterpartyType && body.incomeCategory === 'kapital';
   const investorId = isKapital ? body.investorId || null : null;
   if (investorId && !(await idsBelongToCompany(req, 'investors', [investorId]))) {
@@ -3227,6 +3280,10 @@ app.delete('/api/cash-transactions/:id', requireAuth, requireDocPermission('dele
   }
   if (!(await recordRegionInScope(req, 'cash_transactions', req.params.id))) {
     res.status(404).json({ error: 'Topilmadi.' });
+    return;
+  }
+  if (await isLinkedDocTransaction(req.params.id)) {
+    res.status(400).json({ error: 'Bu yozuv Partiya xarajati yoki Reys hujjatiga tegishli - o‘sha hujjatdan o‘chiring.' });
     return;
   }
   try {
@@ -3972,19 +4029,24 @@ app.delete('/api/counterparty-debts/:id', requireAuth, requireDocPermission('del
 // STRICT (>) - o'sha kunning o'zi oldingi davrga tegishli deb hisoblanadi;
 // asOfDate INCLUSIVE (<=).
 // Har bir hayvon bo'yicha tannarx. Partiya "hayvon bo'yicha" hisoblanadi, agar
-// uning har bir boshi raqamlangan va narxi yozilgan bo'lsa; aks holda eski
-// formula (partiya tannarxi / bosh soni) ishlaydi.
+// uning har bir boshi hayvon kartasi bo'lsa (eski partiyadan raqamsiz bosh
+// qolmagan bo'lsa); aks holda eski formula (partiya tannarxi / bosh soni).
 function livestockPerAnimalSql(batchAlias) {
-  return `((SELECT COUNT(*) FROM livestock_animals pa WHERE pa.livestock_batch_id = ${batchAlias}.id AND pa.purchase_cost > 0) = ${batchAlias}.head_count)`;
+  return `((SELECT COUNT(*) FROM livestock_animals pa WHERE pa.livestock_batch_id = ${batchAlias}.id) = ${batchAlias}.head_count)`;
 }
 
-// Rasxod ulushi saqlanmaydi, har safar hisoblanadi: rasxod sanasida sotilmagan
-// hayvonlarga teng bo'linadi (shu kuni sotilgani ham kiradi). Hammasi oldin
-// sotilgan bo'lsa, summa yo'qolmasligi uchun barchasiga bo'linadi.
+// Rasxod ulushi saqlanmaydi, har safar hisoblanadi: rasxod sanasida partiyada
+// bo'lgan (kirim qilingan va sotilmagan) hayvonlarga teng bo'linadi (shu kuni
+// sotilgani ham kiradi). Hech kim bo'lmasa, summa yo'qolmasligi uchun
+// barchasiga bo'linadi.
+// received_on - kirim yoki tug'ilgan sana; left_on - sotilgan yoki nobud
+// bo'lgan sana (shu kundan keyin partiyada emas).
 const LIVESTOCK_ANIMAL_DATES_SQL = `
-  SELECT la.id, la.livestock_batch_id, la.purchase_cost, la.livestock_sale_id, ls.transaction_date AS sold_on
+  SELECT la.id, la.livestock_batch_id, la.purchase_cost, la.livestock_sale_id, ls.transaction_date AS sold_on,
+    COALESCE(lr.transaction_date, la.birth_date) AS received_on, LEAST(ls.transaction_date, la.died_at) AS left_on
   FROM livestock_animals la
-  LEFT JOIN livestock_sales ls ON ls.id = la.livestock_sale_id`;
+  LEFT JOIN livestock_sales ls ON ls.id = la.livestock_sale_id
+  LEFT JOIN livestock_receipts lr ON lr.id = la.livestock_receipt_id`;
 
 const LIVESTOCK_ANIMAL_SHARES_SQL = `
   SELECT animal.id AS animal_id, animal.livestock_batch_id AS batch_id, animal.livestock_sale_id, alloc.expense_date,
@@ -3999,12 +4061,17 @@ const LIVESTOCK_ANIMAL_SHARES_SQL = `
     JOIN livestock_product_expenses lpe ON lpe.id = lpea.livestock_product_expense_id
   ) alloc
   CROSS JOIN LATERAL (
-    SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE d.sold_on IS NULL OR d.sold_on >= alloc.expense_date) AS alive
+    SELECT COUNT(*) AS total, COUNT(*) FILTER (
+      WHERE (d.left_on IS NULL OR d.left_on >= alloc.expense_date) AND (d.received_on IS NULL OR d.received_on <= alloc.expense_date)
+    ) AS alive
     FROM (${LIVESTOCK_ANIMAL_DATES_SQL}) d
     WHERE d.livestock_batch_id = alloc.livestock_batch_id
   ) counts
   JOIN (${LIVESTOCK_ANIMAL_DATES_SQL}) animal ON animal.livestock_batch_id = alloc.livestock_batch_id
-    AND (counts.alive = 0 OR animal.sold_on IS NULL OR animal.sold_on >= alloc.expense_date)`;
+    AND (counts.alive = 0 OR (
+      (animal.left_on IS NULL OR animal.left_on >= alloc.expense_date)
+      AND (animal.received_on IS NULL OR animal.received_on <= alloc.expense_date)
+    ))`;
 
 // Balans: partiyaning berilgan sanadagi ombor qiymati (lb aliasli qator uchun).
 function livestockStockValueSql(dateParam) {
@@ -4012,12 +4079,14 @@ function livestockStockValueSql(dateParam) {
   return `CASE WHEN ${livestockPerAnimalSql('lb')} THEN
     COALESCE((
       SELECT SUM(d.purchase_cost) FROM (${LIVESTOCK_ANIMAL_DATES_SQL}) d
-      WHERE d.livestock_batch_id = lb.id AND (d.sold_on IS NULL OR d.sold_on > ${asOf})
+      WHERE d.livestock_batch_id = lb.id AND (d.left_on IS NULL OR d.left_on > ${asOf})
+        AND (d.received_on IS NULL OR d.received_on <= ${asOf})
     ), 0)
     + COALESCE((
       SELECT SUM(sh.share) FROM (${LIVESTOCK_ANIMAL_SHARES_SQL}) sh
       JOIN (${LIVESTOCK_ANIMAL_DATES_SQL}) d ON d.id = sh.animal_id
-      WHERE sh.batch_id = lb.id AND sh.expense_date <= ${asOf} AND (d.sold_on IS NULL OR d.sold_on > ${asOf})
+      WHERE sh.batch_id = lb.id AND sh.expense_date <= ${asOf} AND (d.left_on IS NULL OR d.left_on > ${asOf})
+        AND (d.received_on IS NULL OR d.received_on <= ${asOf})
     ), 0)
   ELSE
     GREATEST(0, lb.head_count - COALESCE((
@@ -4035,7 +4104,7 @@ function livestockStockValueSql(dateParam) {
           JOIN livestock_product_expenses lpe2 ON lpe2.id = lpea.livestock_product_expense_id
           WHERE lpea.livestock_batch_id = lb.id AND lpe2.transaction_date <= ${asOf}
         ), 0)
-    ) / lb.head_count
+    ) / NULLIF(lb.head_count, 0)
   END`;
 }
 
@@ -4061,11 +4130,12 @@ async function computeEquityComponents({
         dateParams
       ),
       pool.query(
-        `SELECT lb.currency_id,
+        `SELECT currency_id, SUM(value) AS value FROM (
+         SELECT lb.currency_id,
            SUM(ls.sale_amount - CASE WHEN ${livestockPerAnimalSql('lb')} THEN
              COALESCE((SELECT SUM(la.purchase_cost) FROM livestock_animals la WHERE la.livestock_sale_id = ls.id), 0)
              + COALESCE((SELECT SUM(sh.share) FROM (${LIVESTOCK_ANIMAL_SHARES_SQL}) sh WHERE sh.livestock_sale_id = ls.id), 0)
-           ELSE ls.head_count * (lb.purchase_amount + COALESCE(exp.total, 0) + COALESCE(pexp.total, 0)) / lb.head_count END) AS value
+           ELSE ls.head_count * (lb.purchase_amount + COALESCE(exp.total, 0) + COALESCE(pexp.total, 0)) / NULLIF(lb.head_count, 0) END) AS value
          FROM livestock_sales ls
          JOIN livestock_batches lb ON lb.id = ls.livestock_batch_id
          LEFT JOIN (SELECT livestock_batch_id, SUM(amount) AS total FROM livestock_expense_allocations GROUP BY 1) exp
@@ -4073,7 +4143,15 @@ async function computeEquityComponents({
          LEFT JOIN (SELECT livestock_batch_id, SUM(amount) AS total FROM livestock_product_expense_allocations GROUP BY 1) pexp
            ON pexp.livestock_batch_id = lb.id
          WHERE ($1::int[] IS NULL OR ls.region_id = ANY($1)) AND ${dateFilter('ls.transaction_date')}
-         GROUP BY 1`,
+         GROUP BY 1
+         UNION ALL
+         SELECT lb.currency_id,
+           -SUM(la.purchase_cost + COALESCE((SELECT SUM(sh.share) FROM (${LIVESTOCK_ANIMAL_SHARES_SQL}) sh WHERE sh.animal_id = la.id), 0)) AS value
+         FROM livestock_animals la
+         JOIN livestock_batches lb ON lb.id = la.livestock_batch_id
+         WHERE la.died_at IS NOT NULL AND ($1::int[] IS NULL OR lb.region_id = ANY($1)) AND ${dateFilter('la.died_at')}
+         GROUP BY 1
+         ) livestock GROUP BY 1`,
         dateParams
       ),
       // Yuk tashish (Reys): sof foyda = reys kirimi - unga faktura raqami
@@ -5684,9 +5762,30 @@ function computeSplitAllocations(totalAmount, batches, splitMethod) {
   return allocations;
 }
 
+// Partiya xarajati kassa valyutasida to'lanadi, lekin partiyaga uning o'z
+// valyutasida yoziladi (tannarx partiya valyutasida yuradi). Ilgari summa
+// o'girilmasdan yozilardi: dollar kassadan $75 -> partiyaga 75 so'm, va
+// Balansda farq chiqardi (2026-11-06).
+async function computeBatchCurrencyAllocations(client, totalAmount, cashRegisterId, batches, splitMethod, date, companyId) {
+  const register = await client.query('SELECT currency_id FROM cash_registers WHERE id = $1', [cashRegisterId]);
+  const cashCurrencyId = register.rows[0]?.currency_id;
+  const allocations = computeSplitAllocations(totalAmount, batches, splitMethod);
+  return Promise.all(
+    allocations.map(async (amount, i) => {
+      const converted = await convertCurrencyAmount(amount, cashCurrencyId, batches[i].currency_id, date, companyId);
+      if (converted === null) {
+        throw Object.assign(new Error('Kassa valyutasidan partiya valyutasiga kurs topilmadi - avval kursni kiriting.'), {
+          userError: true,
+        });
+      }
+      return roundMoney(converted);
+    })
+  );
+}
+
 async function loadActiveBatchesForRegion(client, regionId, batchIds) {
   const result = await client.query(
-    `SELECT lb.id, lb.head_count, lb.remaining_head_count
+    `SELECT lb.id, lb.head_count, lb.remaining_head_count, lb.currency_id
      FROM livestock_batches lb
      JOIN warehouses w ON w.id = lb.warehouse_id
      WHERE lb.status = 'active' AND w.region_id = $1 AND lb.id = ANY($2::int[])`,
@@ -5712,13 +5811,15 @@ app.get('/api/livestock-batches', requireAuth, async (req, res) => {
   params.push(...regionScope.params);
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const result = await pool.query(
-    `SELECT lb.*, w.name AS warehouse_name, rg.name AS region_name, lbb.company_id, s.name AS supplier_name,
-       c.name AS currency_name, bc.name AS base_currency_name
+    `SELECT lb.*, lb.animal_name AS name, w.name AS warehouse_name, rg.name AS region_name, lbb.company_id,
+       c.name AS currency_name, bc.name AS base_currency_name,
+       (SELECT string_agg(DISTINCT s.name, ', ') FROM livestock_receipts lr JOIN suppliers s ON s.id = lr.supplier_id
+        WHERE lr.livestock_batch_id = lb.id) AS supplier_name,
+       (SELECT COUNT(*)::int FROM livestock_receipts lr WHERE lr.livestock_batch_id = lb.id) AS receipt_count
      FROM livestock_batches lb
      JOIN warehouses w ON w.id = lb.warehouse_id
      JOIN regions rg ON rg.id = lb.region_id
      JOIN branches lbb ON lbb.id = rg.branch_id
-     JOIN suppliers s ON s.id = lb.supplier_id
      JOIN currencies c ON c.id = lb.currency_id
      LEFT JOIN currencies bc ON bc.id = lb.base_currency_id
      ${where}
@@ -5728,90 +5829,35 @@ app.get('/api/livestock-batches', requireAuth, async (req, res) => {
   res.json(result.rows);
 });
 
-// Bosh narxi va Summasi bir-biriga bog'liq: formada qaysi biri yozilsa,
-// ikkinchisi shundan hisoblanadi, shuning uchun serverga kamida bittasi
-// kelishi yetarli.
-function isValidBatchMoney(value) {
-  return value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value)) && Number(value) >= 0;
-}
-
-function validateLivestockBatchPayload(body) {
-  const { transactionDate, warehouseId, regionId, supplierId, currencyId, animalName, headCount, purchasePrice, purchaseAmount, batchType } =
-    body || {};
-  if (!transactionDate) return 'Sana kiritilishi shart.';
-  if (!warehouseId) return 'Ombor tanlanishi shart.';
-  if (!regionId) return 'Hudud tanlanishi shart.';
-  if (!supplierId) return 'Ta‘minotchi tanlanishi shart.';
-  if (!currencyId) return 'Valyuta tanlanishi shart.';
-  if (!animalName || !animalName.trim()) return 'Hayvon turi/nomi kiritilishi shart.';
-  if (!Number.isInteger(Number(headCount)) || Number(headCount) <= 0) return 'Bosh soni noto‘g‘ri.';
-  if (!isValidBatchMoney(purchasePrice) && !isValidBatchMoney(purchaseAmount)) return 'Bosh narxi yoki Summasi kiritilishi shart.';
-  if (!['yaylov', 'maxsus'].includes(batchType)) return 'Partiya turi tanlanishi shart.';
-  return null;
-}
-
-// Summasi kelgan bo'lsa - u asosiy (foydalanuvchi kelishilgan umumiy summani
-// yozgan, bosh narxi esa bo'linmadan chiqqan yaxlitlangan son bo'lishi mumkin,
-// ya'ni bosh soni * narx aynan Summaga teng chiqmasligi mumkin). Aks holda
-// eski xatti-harakat: Summa = bosh soni * bosh narxi.
-function resolveLivestockBatchMoney(body, headCount) {
-  if (isValidBatchMoney(body.purchaseAmount)) {
-    const purchaseAmount = roundMoney(Number(body.purchaseAmount));
-    return {
-      purchaseAmount,
-      purchasePrice: headCount > 0 ? roundMoney(purchaseAmount / headCount) : 0,
-    };
-  }
-  const purchasePrice = roundMoney(Number(body.purchasePrice));
-  return { purchasePrice, purchaseAmount: roundMoney(headCount * purchasePrice) };
+// Partiya - Ma'lumotlar > Chorvachilik'dagi guruh. Hududi omboridan olinadi.
+// Bosh soni, summa va sana kirimlardan yig'iladi (syncLivestockBatchTotals).
+async function validateLivestockBatchPayload(req, body) {
+  const { warehouseId, currencyId, batchType } = body || {};
+  const animalName = String(body?.animalName ?? body?.name ?? '').trim();
+  if (!animalName) return { error: 'Nomi kiritilishi shart.' };
+  if (!warehouseId) return { error: 'Partiya ombori tanlanishi shart.' };
+  if (!currencyId) return { error: 'Valyuta tanlanishi shart.' };
+  if (!['yaylov', 'maxsus'].includes(batchType)) return { error: 'Partiya turi tanlanishi shart.' };
+  const warehouse = await pool.query('SELECT region_id, warehouse_type FROM warehouses WHERE id = $1', [warehouseId]);
+  if (!warehouse.rows[0] || warehouse.rows[0].warehouse_type !== 'partiya') return { error: 'Partiya ombori tanlanishi shart.' };
+  if (!regionIdInScope(req, warehouse.rows[0].region_id)) return { error: 'Bu Hudud sizning kompaniyangizga tegishli emas.', status: 403 };
+  return { animalName, regionId: warehouse.rows[0].region_id };
 }
 
 app.post('/api/livestock-batches', requireAuth, requireDocPermission('create'), async (req, res) => {
   const body = req.body || {};
-  const validationError = validateLivestockBatchPayload(body);
-  if (validationError) {
-    res.status(400).json({ error: validationError });
-    return;
-  }
-  if (!regionIdInScope(req, body.regionId)) {
-    res.status(403).json({ error: 'Bu Hudud sizning kompaniyangizga tegishli emas.' });
-    return;
-  }
-  const headCount = Number(body.headCount);
-  const { purchasePrice, purchaseAmount } = resolveLivestockBatchMoney(body, headCount);
-  // Mahsulot kirimidagi kabi - narx/summa kompaniya valyutasida ham saqlanadi
-  // va o'sha paytdagi kurs bilan muzlatib qo'yiladi.
+  const checked = await validateLivestockBatchPayload(req, body);
+  if (checked.error) return res.status(checked.status || 400).json({ error: checked.error });
   const baseCurrency = await getBaseCurrency(reportCurrencyCompanyId(req));
-  const baseRate = await resolveBaseRate(body.currencyId, baseCurrency, body.transactionDate, req.userCompanyId, body.exchangeRate);
   try {
-    const invoiceNumber = isValidInvoiceNumber(body.invoiceNumber) ? body.invoiceNumber : await getNextLivestockBatchInvoiceNumber();
     const result = await pool.query(
       `INSERT INTO livestock_batches
-        (invoice_number, transaction_date, warehouse_id, region_id, supplier_id, currency_id, animal_name,
-         head_count, remaining_head_count, purchase_price, purchase_amount, batch_type, note,
-         exchange_rate, base_currency_id, purchase_price_base, purchase_amount_base)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
-      [
-        invoiceNumber,
-        body.transactionDate,
-        body.warehouseId,
-        body.regionId,
-        body.supplierId,
-        body.currencyId,
-        body.animalName.trim(),
-        headCount,
-        headCount,
-        purchasePrice,
-        purchaseAmount,
-        body.batchType,
-        body.note || null,
-        baseRate,
-        baseCurrency ? baseCurrency.id : null,
-        roundMoney(purchasePrice * baseRate),
-        roundMoney(purchaseAmount * baseRate),
-      ]
+        (warehouse_id, region_id, currency_id, animal_name, head_count, remaining_head_count, purchase_price,
+         purchase_amount, batch_type, note, base_currency_id)
+       VALUES ($1, $2, $3, $4, 0, 0, 0, 0, $5, $6, $7) RETURNING id`,
+      [body.warehouseId, checked.regionId, body.currencyId, checked.animalName, body.batchType, body.note || null, baseCurrency ? baseCurrency.id : null]
     );
-    res.status(201).json({ id: result.rows[0].id, invoiceNumber });
+    res.status(201).json({ id: result.rows[0].id });
   } catch (error) {
     handleDbError(res, error);
   }
@@ -5819,79 +5865,30 @@ app.post('/api/livestock-batches', requireAuth, requireDocPermission('create'), 
 
 app.put('/api/livestock-batches/:id', requireAuth, requireDocPermission('edit'), async (req, res) => {
   const body = req.body || {};
-  const validationError = validateLivestockBatchPayload(body);
-  if (validationError) {
-    res.status(400).json({ error: validationError });
-    return;
-  }
   if (!(await recordRegionInScope(req, 'livestock_batches', req.params.id))) {
-    res.status(404).json({ error: 'Topilmadi.' });
-    return;
+    return res.status(404).json({ error: 'Topilmadi.' });
   }
-  if (!regionIdInScope(req, body.regionId)) {
-    res.status(403).json({ error: 'Bu Hudud sizning kompaniyangizga tegishli emas.' });
-    return;
-  }
-  const headCount = Number(body.headCount);
-  const { purchasePrice, purchaseAmount } = resolveLivestockBatchMoney(body, headCount);
-  const baseCurrency = await getBaseCurrency(reportCurrencyCompanyId(req));
-  const baseRate = await resolveBaseRate(body.currencyId, baseCurrency, body.transactionDate, req.userCompanyId, body.exchangeRate);
+  const checked = await validateLivestockBatchPayload(req, body);
+  if (checked.error) return res.status(checked.status || 400).json({ error: checked.error });
   try {
     const existing = await pool.query(
-      'SELECT head_count, remaining_head_count FROM livestock_batches WHERE id = $1',
+      `SELECT lb.region_id, lb.currency_id,
+         EXISTS (SELECT 1 FROM livestock_receipts lr WHERE lr.livestock_batch_id = lb.id) AS has_receipts
+       FROM livestock_batches lb WHERE lb.id = $1`,
       [req.params.id]
     );
-    if (!existing.rows[0]) {
-      res.status(404).json({ error: 'Partiya topilmadi.' });
-      return;
+    const batch = existing.rows[0];
+    if (!batch) return res.status(404).json({ error: 'Partiya topilmadi.' });
+    if (batch.has_receipts && String(batch.currency_id) !== String(body.currencyId)) {
+      return res.status(400).json({ error: 'Partiyada kirim bor, valyutasini o‘zgartirib bo‘lmaydi.' });
     }
-    const sold = existing.rows[0].head_count - existing.rows[0].remaining_head_count;
-    if (headCount < sold) {
-      res.status(400).json({ error: `Bosh soni allaqachon sotilgan (${sold}) sonidan kam bo‘lishi mumkin emas.` });
-      return;
-    }
-    const numbered = await pool.query(
-      'SELECT COUNT(*)::int AS count FROM livestock_animals WHERE livestock_batch_id = $1 AND livestock_sale_id IS NULL',
-      [req.params.id]
-    );
-    if (headCount - sold < numbered.rows[0].count) {
-      res.status(400).json({ error: `Partiyada ${numbered.rows[0].count} ta raqamlangan hayvon bor, bosh soni bundan kam bo‘lishi mumkin emas.` });
-      return;
-    }
-    const priced = await pool.query(
-      'SELECT COUNT(*)::int AS count, COALESCE(SUM(purchase_cost), 0) AS total FROM livestock_animals WHERE livestock_batch_id = $1 AND purchase_cost > 0',
-      [req.params.id]
-    );
-    if (priced.rows[0].count === existing.rows[0].head_count && roundMoney(Number(priced.rows[0].total)) !== purchaseAmount) {
-      res.status(400).json({ error: `Partiya summasi hayvonlar narxidan yig‘iladi (${priced.rows[0].total}). Narxlarni hayvonlar ro‘yxatida o‘zgartiring.` });
-      return;
+    if (batch.has_receipts && String(batch.region_id) !== String(checked.regionId)) {
+      return res.status(400).json({ error: 'Partiyada kirim bor, boshqa hududdagi omborga o‘tkazib bo‘lmaydi.' });
     }
     await pool.query(
-      `UPDATE livestock_batches SET
-        transaction_date = $1, warehouse_id = $2, region_id = $3, supplier_id = $4, currency_id = $5,
-        animal_name = $6, head_count = $7, remaining_head_count = $8, purchase_price = $9, purchase_amount = $10,
-        batch_type = $11, note = $12,
-        exchange_rate = $13, base_currency_id = $14, purchase_price_base = $15, purchase_amount_base = $16
-       WHERE id = $17`,
-      [
-        body.transactionDate,
-        body.warehouseId,
-        body.regionId,
-        body.supplierId,
-        body.currencyId,
-        body.animalName.trim(),
-        headCount,
-        headCount - sold,
-        purchasePrice,
-        purchaseAmount,
-        body.batchType,
-        body.note || null,
-        baseRate,
-        baseCurrency ? baseCurrency.id : null,
-        roundMoney(purchasePrice * baseRate),
-        roundMoney(purchaseAmount * baseRate),
-        req.params.id,
-      ]
+      `UPDATE livestock_batches SET warehouse_id = $1, region_id = $2, currency_id = $3, animal_name = $4, batch_type = $5, note = $6
+       WHERE id = $7`,
+      [body.warehouseId, checked.regionId, body.currencyId, checked.animalName, body.batchType, body.note || null, req.params.id]
     );
     res.json({ ok: true });
   } catch (error) {
@@ -5905,16 +5902,19 @@ app.delete('/api/livestock-batches/:id', requireAuth, requireDocPermission('dele
     return;
   }
   try {
-    const salesCheck = await pool.query('SELECT 1 FROM livestock_sales WHERE livestock_batch_id = $1 LIMIT 1', [req.params.id]);
-    if (salesCheck.rows.length) {
+    const used = await pool.query(
+      `SELECT EXISTS (SELECT 1 FROM livestock_receipts WHERE livestock_batch_id = $1) AS receipts,
+         EXISTS (SELECT 1 FROM livestock_sales WHERE livestock_batch_id = $1) AS sales`,
+      [req.params.id]
+    );
+    if (used.rows[0].receipts) {
+      res.status(400).json({ error: 'Bu partiyada kirim hujjati bor, avval o‘shani o‘chiring.' });
+      return;
+    }
+    if (used.rows[0].sales) {
       res.status(400).json({ error: 'Bu partiyadan allaqachon sotuv qilingan, o‘chirib bo‘lmaydi.' });
       return;
     }
-    await pool.query(
-      `UPDATE livestock_animals SET purchase_cost = 0, on_pasture = false, pasture_released_at = NULL, pasture_name = NULL, herder_name = NULL
-       WHERE livestock_batch_id = $1`,
-      [req.params.id]
-    );
     await pool.query('DELETE FROM livestock_batches WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
   } catch (error) {
@@ -5975,9 +5975,15 @@ app.get('/api/livestock-batches/:id/animals', requireAuth, async (req, res) => {
        la.sex, la.on_pasture, to_char(la.pasture_released_at, 'YYYY-MM-DD') AS pasture_released_at,
        la.pasture_name, la.herder_name, la.livestock_sale_id, ls.invoice_number AS sale_invoice_number,
        la.purchase_cost, la.sale_price, COALESCE(shares.total, 0) AS expense_cost, la.purchase_cost + COALESCE(shares.total, 0) AS total_cost,
-       EXISTS (SELECT 1 FROM livestock_matings lm WHERE lm.ewe_id = la.id AND lm.status = 'pregnant') AS is_pregnant
+       EXISTS (SELECT 1 FROM livestock_matings lm WHERE lm.ewe_id = la.id AND lm.status = 'pregnant') AS is_pregnant,
+       to_char(la.died_at, 'YYYY-MM-DD') AS died_at, la.death_note,
+       to_char(la.birth_date, 'YYYY-MM-DD') AS birth_date, la.birth_weight, la.note,
+       la.livestock_mating_id IS NOT NULL AS is_lamb, mother.tag_number AS mother_tag, father.tag_number AS father_tag
      FROM livestock_animals la
      LEFT JOIN livestock_sales ls ON ls.id = la.livestock_sale_id
+     LEFT JOIN livestock_matings born ON born.id = la.livestock_mating_id
+     LEFT JOIN livestock_animals mother ON mother.id = born.ewe_id
+     LEFT JOIN livestock_animals father ON father.id = born.ram_id
      LEFT JOIN (
        SELECT sh.animal_id, SUM(sh.share) AS total FROM (${LIVESTOCK_ANIMAL_SHARES_SQL}) sh WHERE sh.batch_id = $1 GROUP BY sh.animal_id
      ) shares ON shares.animal_id = la.id
@@ -5986,6 +5992,276 @@ app.get('/api/livestock-batches/:id/animals', requireAuth, async (req, res) => {
     [req.params.id]
   );
   res.json(result.rows);
+});
+
+// ---------- Hayvon kirimi ----------
+// Hayvonlar partiyaga faqat shu hujjat orqali kiradi: har qatorda bitta hayvon
+// (bosh soni doim 1) va uning narxi. Hujjat valyutasi - partiya valyutasi.
+// Yuk beruvchi qarzi total_amount'dan olinadi.
+
+class LivestockUserError extends Error {}
+
+// Partiya jamlari kirimlardan yig'iladi: bosh soni = qatorlar + eski
+// partiyadan qolgan raqamsiz boshlar, summa = kirimlar summasi, sana = eng
+// birinchi kirim sanasi. Sotilganidan kam bosh qolsa - xato.
+async function syncLivestockBatchTotals(client, batchId) {
+  const totals = await client.query(
+    `SELECT
+       (SELECT COUNT(*)::int FROM livestock_animals WHERE livestock_batch_id = $1)
+         + COALESCE((SELECT SUM(legacy_head_count)::int FROM livestock_receipts WHERE livestock_batch_id = $1), 0) AS heads,
+       COALESCE((SELECT SUM(head_count)::int FROM livestock_sales WHERE livestock_batch_id = $1), 0)
+         + (SELECT COUNT(*)::int FROM livestock_animals WHERE livestock_batch_id = $1 AND died_at IS NOT NULL) AS sold,
+       COALESCE((SELECT SUM(total_amount) FROM livestock_receipts WHERE livestock_batch_id = $1), 0) AS amount,
+       COALESCE((SELECT SUM(total_amount_base) FROM livestock_receipts WHERE livestock_batch_id = $1), 0) AS amount_base,
+       (SELECT MIN(transaction_date) FROM livestock_receipts WHERE livestock_batch_id = $1) AS first_date`,
+    [batchId]
+  );
+  const { heads, sold } = totals.rows[0];
+  if (heads < sold) throw new LivestockUserError(`Partiyadan ${sold} bosh sotilgan yoki nobud bo'lgan, kirimda bundan kam bosh qolishi mumkin emas.`);
+  await client.query(
+    `UPDATE livestock_batches SET
+       head_count = $2::int, remaining_head_count = $2::int - $3::int, purchase_amount = $4::numeric, purchase_amount_base = $5::numeric,
+       purchase_price = CASE WHEN $2::int > 0 THEN ROUND($4::numeric / $2::int, 2) ELSE 0 END,
+       purchase_price_base = CASE WHEN $2::int > 0 THEN ROUND($5::numeric / $2::int, 2) ELSE 0 END,
+       transaction_date = COALESCE($6::date, transaction_date),
+       status = CASE WHEN $2::int - $3::int > 0 THEN 'active' ELSE status END
+     WHERE id = $1`,
+    [batchId, heads, sold, totals.rows[0].amount, totals.rows[0].amount_base, totals.rows[0].first_date]
+  );
+}
+
+const LIVESTOCK_RECEIPT_SELECT = `
+  SELECT lr.*, lb.animal_name AS batch_name, lb.batch_type, lb.warehouse_id, w.name AS warehouse_name,
+    rg.name AS region_name, lrb.company_id, s.name AS supplier_name, c.name AS currency_name, bc.name AS base_currency_name,
+    COALESCE((
+      SELECT json_agg(json_build_object(
+        'animal_id', la.id, 'tag_number', la.tag_number, 'name', la.name, 'sex', la.sex,
+        'breed', la.breed, 'color', la.color,
+        'price', la.purchase_cost, 'sold', la.livestock_sale_id IS NOT NULL
+      ) ORDER BY length(la.tag_number), la.tag_number)
+      FROM livestock_animals la WHERE la.livestock_receipt_id = lr.id
+    ), '[]'::json) AS lines,
+    (SELECT COUNT(*)::int FROM livestock_animals la WHERE la.livestock_receipt_id = lr.id) + lr.legacy_head_count AS head_count
+  FROM livestock_receipts lr
+  JOIN livestock_batches lb ON lb.id = lr.livestock_batch_id
+  JOIN warehouses w ON w.id = lb.warehouse_id
+  JOIN regions rg ON rg.id = lr.region_id
+  JOIN branches lrb ON lrb.id = rg.branch_id
+  JOIN suppliers s ON s.id = lr.supplier_id
+  JOIN currencies c ON c.id = lr.currency_id
+  LEFT JOIN currencies bc ON bc.id = lr.base_currency_id`;
+
+app.get('/api/livestock-receipts', requireAuth, async (req, res) => {
+  const params = [];
+  const conditions = [];
+  if (req.query.batchId) {
+    params.push(req.query.batchId);
+    conditions.push(`lr.livestock_batch_id = $${params.length}`);
+  }
+  const regionScope = regionScopeSql(req, 'lr.region_id', params.length + 1);
+  conditions.push(regionScope.sql);
+  params.push(...regionScope.params);
+  const result = await pool.query(
+    `${LIVESTOCK_RECEIPT_SELECT} WHERE ${conditions.join(' AND ')} ORDER BY lr.transaction_date DESC, lr.id DESC`,
+    params
+  );
+  res.json(result.rows);
+});
+
+function parseLivestockReceiptLines(body) {
+  const lines = Array.isArray(body.lines) ? body.lines : [];
+  if (lines.some((l) => !Number.isInteger(Number(l.animalId)) || !(Number(l.price) > 0))) {
+    throw new LivestockUserError('Har bir hayvonni tanlab, narxini yozing.');
+  }
+  const ids = lines.map((l) => Number(l.animalId));
+  if (new Set(ids).size !== ids.length) throw new LivestockUserError('Bitta hayvon ikki marta tanlangan.');
+  return lines.map((l) => ({ animalId: Number(l.animalId), price: roundMoney(Number(l.price)) }));
+}
+
+const RESET_ANIMAL_BATCH_SQL = `livestock_batch_id = NULL, livestock_receipt_id = NULL, purchase_cost = 0,
+  on_pasture = false, pasture_released_at = NULL, pasture_name = NULL, herder_name = NULL`;
+
+async function assertAnimalsDetachable(client, animalIds) {
+  if (!animalIds.length) return;
+  const check = await client.query(
+    `SELECT
+       EXISTS (SELECT 1 FROM livestock_animals WHERE id = ANY($1::int[]) AND (livestock_sale_id IS NOT NULL OR died_at IS NOT NULL)) AS sold,
+       EXISTS (SELECT 1 FROM livestock_matings WHERE ewe_id = ANY($1::int[]) OR ram_id = ANY($1::int[])) AS mated`,
+    [animalIds]
+  );
+  if (check.rows[0].sold) throw new LivestockUserError('Sotilgan yoki nobud bo‘lgan hayvonni kirimdan olib bo‘lmaydi.');
+  if (check.rows[0].mated) throw new LivestockUserError('Hayvon qochirish yozuvida bor, avval o‘sha yozuvni o‘chiring.');
+}
+
+// POST va PUT uchun umumiy: receiptId null bo'lsa - yangi hujjat.
+async function saveLivestockReceipt(req, receiptId) {
+  const body = req.body || {};
+  if (!body.transactionDate) throw new LivestockUserError('Sana kiritilishi shart.');
+  if (!body.livestockBatchId) throw new LivestockUserError('Partiya tanlanishi shart.');
+  if (!body.supplierId) throw new LivestockUserError('Yuk beruvchi tanlanishi shart.');
+  const lines = parseLivestockReceiptLines(body);
+  if (!(await recordRegionInScope(req, 'livestock_batches', body.livestockBatchId))) throw new LivestockUserError('Partiya topilmadi.');
+  if (!(await idsBelongToCompany(req, 'suppliers', [body.supplierId]))) throw new LivestockUserError('Yuk beruvchi topilmadi.');
+  const baseCurrency = await getBaseCurrency(reportCurrencyCompanyId(req));
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const batchResult = await client.query(
+      `SELECT lb.id, lb.region_id, lb.currency_id, b.company_id
+       FROM livestock_batches lb JOIN regions r ON r.id = lb.region_id JOIN branches b ON b.id = r.branch_id
+       WHERE lb.id = $1 FOR UPDATE OF lb`,
+      [body.livestockBatchId]
+    );
+    const batch = batchResult.rows[0];
+    let existing = null;
+    if (receiptId) {
+      existing = (await client.query('SELECT * FROM livestock_receipts WHERE id = $1 FOR UPDATE', [receiptId])).rows[0];
+      if (!existing) throw new LivestockUserError('Kirim topilmadi.');
+      if (existing.livestock_batch_id !== batch.id) {
+        await client.query('SELECT 1 FROM livestock_batches WHERE id = $1 FOR UPDATE', [existing.livestock_batch_id]);
+      }
+    }
+    const keepLegacy = !!existing && existing.legacy_head_count > 0 && body.keepLegacy !== false;
+    if (!lines.length && !keepLegacy) throw new LivestockUserError('Kamida bitta hayvon tanlang.');
+
+    const current = receiptId
+      ? (await client.query('SELECT id, livestock_sale_id FROM livestock_animals WHERE livestock_receipt_id = $1 FOR UPDATE', [receiptId])).rows
+      : [];
+    const newIds = lines.map((l) => l.animalId);
+    const picked = (
+      await client.query(
+        'SELECT id, company_id, livestock_batch_id, livestock_receipt_id FROM livestock_animals WHERE id = ANY($1::int[]) FOR UPDATE',
+        [newIds]
+      )
+    ).rows;
+    if (picked.length !== newIds.length) throw new LivestockUserError('Tanlangan hayvon topilmadi.');
+    for (const animal of picked) {
+      const ownedHere = receiptId && animal.livestock_receipt_id === Number(receiptId);
+      if (animal.company_id !== batch.company_id || (!ownedHere && animal.livestock_batch_id !== null)) {
+        throw new LivestockUserError('Tanlangan hayvon boshqa partiyada.');
+      }
+    }
+    const removedIds = current.map((a) => a.id).filter((id) => !newIds.includes(id));
+    await assertAnimalsDetachable(client, removedIds);
+    if (existing && existing.livestock_batch_id !== batch.id && current.some((a) => a.livestock_sale_id)) {
+      throw new LivestockUserError('Kirimdagi hayvon sotilgan, partiyasini o‘zgartirib bo‘lmaydi.');
+    }
+
+    const rate = await resolveBaseRate(batch.currency_id, baseCurrency, body.transactionDate, req.userCompanyId, body.exchangeRate);
+    const linesSum = roundMoney(lines.reduce((sum, l) => sum + l.price, 0));
+    const legacy = keepLegacy
+      ? { count: existing.legacy_head_count, amount: Number(existing.legacy_amount), base: Number(existing.legacy_amount_base) }
+      : { count: 0, amount: 0, base: 0 };
+    const values = [
+      body.transactionDate,
+      batch.id,
+      batch.region_id,
+      body.supplierId,
+      batch.currency_id,
+      rate,
+      baseCurrency ? baseCurrency.id : null,
+      roundMoney(linesSum + legacy.amount),
+      roundMoney((baseCurrency ? linesSum * rate : 0) + legacy.base),
+      legacy.count,
+      legacy.amount,
+      legacy.base,
+      body.note || null,
+    ];
+    let id = receiptId;
+    let invoiceNumber = existing ? existing.invoice_number : null;
+    if (existing) {
+      await client.query(
+        `UPDATE livestock_receipts SET transaction_date = $1, livestock_batch_id = $2, region_id = $3, supplier_id = $4,
+           currency_id = $5, exchange_rate = $6, base_currency_id = $7, total_amount = $8, total_amount_base = $9,
+           legacy_head_count = $10, legacy_amount = $11, legacy_amount_base = $12, note = $13
+         WHERE id = $14`,
+        [...values, receiptId]
+      );
+    } else {
+      invoiceNumber = isValidInvoiceNumber(body.invoiceNumber) ? body.invoiceNumber : await getNextLivestockReceiptInvoiceNumber();
+      const inserted = await client.query(
+        `INSERT INTO livestock_receipts
+           (transaction_date, livestock_batch_id, region_id, supplier_id, currency_id, exchange_rate, base_currency_id,
+            total_amount, total_amount_base, legacy_head_count, legacy_amount, legacy_amount_base, note, invoice_number)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+        [...values, invoiceNumber]
+      );
+      id = inserted.rows[0].id;
+    }
+    if (removedIds.length) {
+      await client.query(`UPDATE livestock_animals SET ${RESET_ANIMAL_BATCH_SQL} WHERE id = ANY($1::int[])`, [removedIds]);
+    }
+    for (const line of lines) {
+      await client.query(
+        'UPDATE livestock_animals SET livestock_batch_id = $1, livestock_receipt_id = $2, purchase_cost = $3 WHERE id = $4',
+        [batch.id, id, line.price, line.animalId]
+      );
+    }
+    await syncLivestockBatchTotals(client, batch.id);
+    if (existing && existing.livestock_batch_id !== batch.id) await syncLivestockBatchTotals(client, existing.livestock_batch_id);
+    await client.query('COMMIT');
+    return { id, invoiceNumber };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function sendLivestockReceiptError(res, error) {
+  if (error instanceof LivestockUserError) {
+    res.status(400).json({ error: error.message });
+    return;
+  }
+  handleDbError(res, error);
+}
+
+app.post('/api/livestock-receipts', requireAuth, requireDocPermission('create'), async (req, res) => {
+  try {
+    res.status(201).json(await saveLivestockReceipt(req, null));
+  } catch (error) {
+    sendLivestockReceiptError(res, error);
+  }
+});
+
+app.put('/api/livestock-receipts/:id', requireAuth, requireDocPermission('edit'), async (req, res) => {
+  if (!(await recordRegionInScope(req, 'livestock_receipts', req.params.id))) {
+    return res.status(404).json({ error: 'Topilmadi.' });
+  }
+  try {
+    res.json(await saveLivestockReceipt(req, Number(req.params.id)));
+  } catch (error) {
+    sendLivestockReceiptError(res, error);
+  }
+});
+
+app.delete('/api/livestock-receipts/:id', requireAuth, requireDocPermission('delete'), async (req, res) => {
+  if (!(await recordRegionInScope(req, 'livestock_receipts', req.params.id))) {
+    return res.status(404).json({ error: 'Topilmadi.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const receipt = (await client.query('SELECT livestock_batch_id FROM livestock_receipts WHERE id = $1', [req.params.id])).rows[0];
+    if (!receipt) throw new LivestockUserError('Kirim topilmadi.');
+    await client.query('SELECT 1 FROM livestock_batches WHERE id = $1 FOR UPDATE', [receipt.livestock_batch_id]);
+    const animalIds = (
+      await client.query('SELECT id FROM livestock_animals WHERE livestock_receipt_id = $1 FOR UPDATE', [req.params.id])
+    ).rows.map((r) => r.id);
+    await assertAnimalsDetachable(client, animalIds);
+    await client.query(`UPDATE livestock_animals SET ${RESET_ANIMAL_BATCH_SQL} WHERE livestock_receipt_id = $1`, [req.params.id]);
+    await client.query('DELETE FROM livestock_receipts WHERE id = $1', [req.params.id]);
+    await syncLivestockBatchTotals(client, receipt.livestock_batch_id);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    sendLivestockReceiptError(res, error);
+  } finally {
+    client.release();
+  }
 });
 
 // Partiyaga biriktirish uchun tanlov: hali hech qaysi partiyada bo'lmagan kartalar.
@@ -5999,108 +6275,6 @@ app.get('/api/livestock-animals-available', requireAuth, async (req, res) => {
     companyScope.params
   );
   res.json(result.rows);
-});
-
-// Partiya ichida kartani tanlab narx yozish.
-app.post('/api/livestock-batches/:id/animals', requireAuth, requireDocPermission('edit'), async (req, res) => {
-  const body = req.body || {};
-  const purchaseCost = Number(body.purchaseCost);
-  if (!body.animalId) return res.status(400).json({ error: 'Hayvon tanlanishi shart.' });
-  if (!Number.isFinite(purchaseCost) || purchaseCost <= 0) return res.status(400).json({ error: 'Narx kiritilishi shart.' });
-  if (!(await recordRegionInScope(req, 'livestock_batches', req.params.id))) {
-    return res.status(404).json({ error: 'Topilmadi.' });
-  }
-
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const batchResult = await client.query(
-      `SELECT lb.remaining_head_count, b.company_id
-       FROM livestock_batches lb
-       JOIN regions r ON r.id = lb.region_id
-       JOIN branches b ON b.id = r.branch_id
-       WHERE lb.id = $1 FOR UPDATE OF lb`,
-      [req.params.id]
-    );
-    if (!batchResult.rows[0]) throw Object.assign(new Error('Partiya topilmadi.'), { userError: true });
-    const numbered = await client.query(
-      'SELECT COUNT(*)::int AS count FROM livestock_animals WHERE livestock_batch_id = $1 AND livestock_sale_id IS NULL',
-      [req.params.id]
-    );
-    const remaining = Number(batchResult.rows[0].remaining_head_count);
-    if (numbered.rows[0].count >= remaining) {
-      throw Object.assign(new Error(`Partiyada ${remaining} bosh qolgan, hammasi tanlangan.`), { userError: true });
-    }
-    const updated = await client.query(
-      `UPDATE livestock_animals SET livestock_batch_id = $1, purchase_cost = $2
-       WHERE id = $3 AND livestock_batch_id IS NULL AND company_id = $4`,
-      [req.params.id, roundMoney(purchaseCost), body.animalId, batchResult.rows[0].company_id]
-    );
-    if (!updated.rowCount) throw Object.assign(new Error('Bu hayvon topilmadi yoki boshqa partiyada.'), { userError: true });
-    await syncLivestockBatchPurchase(client, req.params.id);
-    await client.query('COMMIT');
-    res.status(201).json({ ok: true });
-  } catch (error) {
-    await client.query('ROLLBACK');
-    if (error.userError) {
-      res.status(400).json({ error: error.message });
-      return;
-    }
-    handleDbError(res, error);
-  } finally {
-    client.release();
-  }
-});
-
-// Hamma bosh narxlangach partiya summasi (yuk beruvchi qarzi ham) hayvonlar
-// narxlari yig'indisiga teng bo'ladi. base qiymatlar partiyaning muzlatilgan
-// kursi bilan hisoblanadi; kompaniya valyutasi kiritilishidan oldingi eski
-// partiyalarda (base_currency_id NULL, kurs 1) ularga tegilmaydi.
-async function syncLivestockBatchPurchase(client, batchId) {
-  await client.query(
-    `UPDATE livestock_batches lb SET
-       purchase_amount = t.total,
-       purchase_price = ROUND(t.total / lb.head_count, 2),
-       purchase_amount_base = CASE WHEN lb.base_currency_id IS NULL THEN lb.purchase_amount_base ELSE ROUND(t.total * lb.exchange_rate, 2) END,
-       purchase_price_base = CASE WHEN lb.base_currency_id IS NULL THEN lb.purchase_price_base ELSE ROUND(t.total / lb.head_count * lb.exchange_rate, 2) END
-     FROM (
-       SELECT SUM(purchase_cost) AS total, COUNT(*) FILTER (WHERE purchase_cost > 0) AS priced
-       FROM livestock_animals WHERE livestock_batch_id = $1
-     ) t
-     WHERE lb.id = $1 AND t.priced = lb.head_count`,
-    [batchId]
-  );
-}
-
-app.put('/api/livestock-batches/:id/animals/prices', requireAuth, requireDocPermission('edit'), async (req, res) => {
-  const prices = Array.isArray((req.body || {}).prices) ? req.body.prices : [];
-  if (!prices.length) return res.status(400).json({ error: 'Narx kiritilmagan.' });
-  if (prices.some((p) => !Number.isInteger(Number(p.id)) || !Number.isFinite(Number(p.price)) || Number(p.price) < 0)) {
-    return res.status(400).json({ error: 'Narx noto‘g‘ri.' });
-  }
-  if (!(await recordRegionInScope(req, 'livestock_batches', req.params.id))) {
-    return res.status(404).json({ error: 'Topilmadi.' });
-  }
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query('SELECT 1 FROM livestock_batches WHERE id = $1 FOR UPDATE', [req.params.id]);
-    for (const { id, price } of prices) {
-      await client.query('UPDATE livestock_animals SET purchase_cost = $1 WHERE id = $2 AND livestock_batch_id = $3', [
-        roundMoney(Number(price)),
-        id,
-        req.params.id,
-      ]);
-    }
-    await syncLivestockBatchPurchase(client, req.params.id);
-    await client.query('COMMIT');
-    res.json({ ok: true });
-  } catch (error) {
-    await client.query('ROLLBACK');
-    handleDbError(res, error);
-  } finally {
-    client.release();
-  }
 });
 
 // Yaylovga chiqarish/qaytarish: bir martalik holat, bir nechta hayvonga
@@ -6123,7 +6297,7 @@ app.put('/api/livestock-batches/:id/animals/pasture', requireAuth, requireDocPer
     const result = await pool.query(
       `UPDATE livestock_animals
        SET on_pasture = $1, pasture_released_at = $2, pasture_name = $3, herder_name = $4
-       WHERE livestock_batch_id = $5 AND id = ANY($6::int[]) AND livestock_sale_id IS NULL`,
+       WHERE livestock_batch_id = $5 AND id = ANY($6::int[]) AND livestock_sale_id IS NULL AND died_at IS NULL`,
       [
         onPasture,
         onPasture ? body.releaseDate : null,
@@ -6139,33 +6313,6 @@ app.put('/api/livestock-batches/:id/animals/pasture', requireAuth, requireDocPer
   }
 });
 
-app.delete('/api/livestock-batches/:id/animals/:animalId', requireAuth, requireDocPermission('edit'), async (req, res) => {
-  if (!(await recordRegionInScope(req, 'livestock_batches', req.params.id))) {
-    res.status(404).json({ error: 'Topilmadi.' });
-    return;
-  }
-  try {
-    const matingCheck = await pool.query('SELECT 1 FROM livestock_matings WHERE ewe_id = $1 OR ram_id = $1 LIMIT 1', [req.params.animalId]);
-    if (matingCheck.rows.length) {
-      res.status(400).json({ error: 'Bu hayvon qochirish yozuvida bor, avval o‘sha yozuvni o‘chiring.' });
-      return;
-    }
-    const result = await pool.query(
-      `UPDATE livestock_animals SET livestock_batch_id = NULL, purchase_cost = 0, on_pasture = false,
-         pasture_released_at = NULL, pasture_name = NULL, herder_name = NULL
-       WHERE id = $1 AND livestock_batch_id = $2 AND livestock_sale_id IS NULL`,
-      [req.params.animalId, req.params.id]
-    );
-    if (!result.rowCount) {
-      res.status(400).json({ error: 'Hayvon topilmadi yoki allaqachon sotilgan.' });
-      return;
-    }
-    res.json({ ok: true });
-  } catch (error) {
-    handleDbError(res, error);
-  }
-});
-
 // Qochirish uchun tanlov ro'yxati: qo'chqor boshqa partiyadan yoki partiyasiz
 // ham bo'lishi mumkin, shuning uchun kompaniyaning barcha sotilmagan qo'chqorlari.
 app.get('/api/livestock-rams', requireAuth, async (req, res) => {
@@ -6173,7 +6320,7 @@ app.get('/api/livestock-rams', requireAuth, async (req, res) => {
   const result = await pool.query(
     `SELECT la.id, la.tag_number, la.name AS animal_name
      FROM livestock_animals la
-     WHERE la.sex = 'qochqor' AND la.livestock_sale_id IS NULL AND ${companyScope.sql}
+     WHERE la.sex = 'qochqor' AND la.livestock_sale_id IS NULL AND la.died_at IS NULL AND ${companyScope.sql}
      ORDER BY length(la.tag_number), la.tag_number`,
     companyScope.params
   );
@@ -6185,8 +6332,9 @@ const LIVESTOCK_MATING_SELECT = `
     to_char(lm.mating_date, 'YYYY-MM-DD') AS mating_date,
     to_char(lm.expected_birth_date, 'YYYY-MM-DD') AS expected_birth_date,
     to_char(lm.birth_date, 'YYYY-MM-DD') AS birth_date,
-    COALESCE((SELECT json_agg(json_build_object('tag_number', ll.tag_number, 'sex', ll.sex) ORDER BY ll.id)
-      FROM livestock_lambs ll WHERE ll.livestock_mating_id = lm.id), '[]'::json) AS lambs
+    COALESCE((SELECT json_agg(json_build_object('id', lamb.id, 'tag_number', lamb.tag_number, 'name', lamb.name, 'sex', lamb.sex,
+        'birth_weight', lamb.birth_weight, 'died_at', to_char(lamb.died_at, 'YYYY-MM-DD')) ORDER BY lamb.id)
+      FROM livestock_animals lamb WHERE lamb.livestock_mating_id = lm.id), '[]'::json) AS lambs
   FROM livestock_matings lm
   JOIN livestock_animals ewe ON ewe.id = lm.ewe_id
   LEFT JOIN livestock_animals ram ON ram.id = lm.ram_id`;
@@ -6205,6 +6353,43 @@ app.get('/api/livestock-batches/:id/matings', requireAuth, async (req, res) => {
   res.json(result.rows);
 });
 
+// Hujjatlar > Chorvachilik > Qochirish va Tug'ish ro'yxati (status=born -
+// faqat tug'ishlar). Har bir qatorda qo'y, qo'chqor, partiya va qo'zilar.
+app.get('/api/livestock-matings', requireAuth, async (req, res) => {
+  const params = [];
+  const conditions = [];
+  if (req.query.status) {
+    params.push(req.query.status);
+    conditions.push(`lm.status = $${params.length}`);
+  }
+  const regionScope = regionScopeSql(req, 'lb.region_id', params.length + 1);
+  conditions.push(regionScope.sql);
+  params.push(...regionScope.params);
+  const result = await pool.query(
+    `SELECT lm.id, lm.status, ewe.id AS ewe_id, ewe.tag_number AS ewe_tag, ewe.name AS ewe_name,
+       ram.tag_number AS ram_tag, ram.name AS ram_name, lb.id AS livestock_batch_id, lb.animal_name AS batch_name,
+       lb.region_id, lb.warehouse_id, rg.name AS region_name, b.company_id,
+       to_char(lm.mating_date, 'YYYY-MM-DD') AS mating_date,
+       to_char(lm.expected_birth_date, 'YYYY-MM-DD') AS expected_birth_date,
+       to_char(lm.birth_date, 'YYYY-MM-DD') AS birth_date,
+       COALESCE(lm.birth_date, lm.mating_date) AS transaction_date,
+       COALESCE((SELECT json_agg(json_build_object('id', lamb.id, 'tag_number', lamb.tag_number, 'name', lamb.name, 'sex', lamb.sex,
+           'birth_weight', lamb.birth_weight, 'color', lamb.color, 'note', lamb.note, 'died_at', to_char(lamb.died_at, 'YYYY-MM-DD'))
+         ORDER BY lamb.id)
+         FROM livestock_animals lamb WHERE lamb.livestock_mating_id = lm.id), '[]'::json) AS lambs
+     FROM livestock_matings lm
+     JOIN livestock_animals ewe ON ewe.id = lm.ewe_id
+     LEFT JOIN livestock_animals ram ON ram.id = lm.ram_id
+     JOIN livestock_batches lb ON lb.id = ewe.livestock_batch_id
+     JOIN regions rg ON rg.id = lb.region_id
+     JOIN branches b ON b.id = rg.branch_id
+     WHERE ${conditions.join(' AND ')}
+     ORDER BY COALESCE(lm.birth_date, lm.mating_date) DESC, lm.id DESC`,
+    params
+  );
+  res.json(result.rows);
+});
+
 // Bir nechta qo'y bitta qo'chqorga bir yo'la qo'yilishi mumkin.
 app.post('/api/livestock-batches/:id/matings', requireAuth, requireDocPermission('create'), async (req, res) => {
   const body = req.body || {};
@@ -6218,9 +6403,9 @@ app.post('/api/livestock-batches/:id/matings', requireAuth, requireDocPermission
   if (!(await recordRegionInScope(req, 'livestock_batches', req.params.id))) {
     return res.status(404).json({ error: 'Topilmadi.' });
   }
-  const ramResult = await pool.query('SELECT sex, livestock_sale_id, company_id FROM livestock_animals WHERE id = $1', [ramId]);
+  const ramResult = await pool.query('SELECT sex, livestock_sale_id, died_at, company_id FROM livestock_animals WHERE id = $1', [ramId]);
   const ram = ramResult.rows[0];
-  if (!ram || (req.companyId !== null && ram.company_id !== req.companyId) || ram.sex !== 'qochqor' || ram.livestock_sale_id !== null) {
+  if (!ram || (req.companyId !== null && ram.company_id !== req.companyId) || ram.sex !== 'qochqor' || ram.livestock_sale_id !== null || ram.died_at !== null) {
     return res.status(400).json({ error: 'Qo‘chqor topilmadi.' });
   }
 
@@ -6232,6 +6417,7 @@ app.post('/api/livestock-batches/:id/matings', requireAuth, requireDocPermission
          EXISTS (SELECT 1 FROM livestock_matings lm WHERE lm.ewe_id = la.id AND lm.status = 'pregnant') AS is_pregnant
        FROM livestock_animals la
        WHERE la.id = ANY($1::int[]) AND la.livestock_batch_id = $2 AND la.sex = 'qoy' AND la.livestock_sale_id IS NULL
+         AND la.died_at IS NULL
        FOR UPDATE OF la`,
       [eweIds, req.params.id]
     );
@@ -6273,14 +6459,27 @@ async function matingBatchInScope(req, matingId) {
   return row;
 }
 
-// Tug'ish: qo'zilar alohida ro'yxatga yoziladi, partiya bosh soni o'zgarmaydi.
+// Tug'ish: har bir qo'zi hayvon kartasi bo'ladi (onasining partiyasida,
+// raqami bo'sh bo'lsa dastur beradi). Onaning xarid narxi ona va qo'zilarga
+// teng bo'linadi - jami tannarx o'zgarmaydi, qo'zi tug'ilgan kunidan keyingi
+// xarajatlardan o'z ulushini oladi.
+async function nextLivestockAnimalTags(client, companyId, count) {
+  const first = await nextLivestockAnimalTag(companyId);
+  const match = /^(\D*)(\d+)$/.exec(first);
+  return Array.from({ length: count }, (_, i) =>
+    match ? match[1] + String(Number(match[2]) + i).padStart(match[2].length, '0') : `${first}-${i + 1}`
+  );
+}
+
 app.put('/api/livestock-matings/:id/birth', requireAuth, requireDocPermission('edit'), async (req, res) => {
   const body = req.body || {};
-  const maleTags = parseAnimalTags(body.maleTagsText);
-  const femaleTags = parseAnimalTags(body.femaleTagsText);
+  const lambs = Array.isArray(body.lambs) ? body.lambs : [];
   if (!body.birthDate) return res.status(400).json({ error: 'Tug‘ilgan sana kiritilishi shart.' });
-  if (maleTags === null || femaleTags === null) return res.status(400).json({ error: 'Raqamlar oralig‘i noto‘g‘ri.' });
-  if (!maleTags.length && !femaleTags.length) return res.status(400).json({ error: 'Kamida bitta qo‘zi raqami kiritilishi shart.' });
+  if (!lambs.length) return res.status(400).json({ error: 'Kamida bitta qo‘zi kiritilishi shart.' });
+  if (lambs.some((l) => !['qoy', 'qochqor'].includes(l.sex))) return res.status(400).json({ error: 'Qo‘zining jinsi tanlanishi shart.' });
+  if (lambs.some((l) => l.weight !== undefined && l.weight !== null && l.weight !== '' && !(Number(l.weight) > 0))) {
+    return res.status(400).json({ error: 'Vazn noto‘g‘ri.' });
+  }
   const mating = await matingBatchInScope(req, req.params.id);
   if (!mating) return res.status(404).json({ error: 'Topilmadi.' });
   if (mating.status !== 'pregnant') return res.status(400).json({ error: 'Bu yozuv allaqachon yakunlangan.' });
@@ -6288,17 +6487,61 @@ app.put('/api/livestock-matings/:id/birth', requireAuth, requireDocPermission('e
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(`UPDATE livestock_matings SET status = 'born', birth_date = $1 WHERE id = $2`, [body.birthDate, req.params.id]);
-    await client.query(
-      `INSERT INTO livestock_lambs (livestock_mating_id, tag_number, sex)
-       SELECT $1, unnest($2::text[]), unnest($3::text[])`,
-      [req.params.id, [...maleTags, ...femaleTags], [...maleTags.map(() => 'qochqor'), ...femaleTags.map(() => 'qoy')]]
+    const motherResult = await client.query(
+      `SELECT ewe.id, ewe.tag_number, ewe.company_id, ewe.livestock_batch_id, ewe.purchase_cost, ewe.breed,
+         ewe.livestock_sale_id, ewe.died_at
+       FROM livestock_matings lm JOIN livestock_animals ewe ON ewe.id = lm.ewe_id
+       WHERE lm.id = $1 FOR UPDATE OF lm, ewe`,
+      [req.params.id]
     );
+    const mother = motherResult.rows[0];
+    if (mother.livestock_sale_id || mother.died_at) throw new LivestockUserError('Ona sotilgan yoki nobud bo‘lgan.');
+    if (!mother.livestock_batch_id) throw new LivestockUserError('Ona hech qaysi partiyada emas.');
+    const autoTags = await nextLivestockAnimalTags(client, mother.company_id, lambs.length);
+    let autoIndex = 0;
+    const motherCost = Number(mother.purchase_cost);
+    const share = roundMoney(motherCost / (lambs.length + 1));
+    await client.query(
+      `UPDATE livestock_matings SET status = 'born', birth_date = $1, mother_cost_before = $2 WHERE id = $3`,
+      [body.birthDate, motherCost, req.params.id]
+    );
+    await client.query('UPDATE livestock_animals SET purchase_cost = $1 WHERE id = $2', [
+      roundMoney(motherCost - share * lambs.length),
+      mother.id,
+    ]);
+    for (const lamb of lambs) {
+      const tagNumber = String(lamb.tagNumber || '').trim() || autoTags[autoIndex++];
+      await client.query(
+        `INSERT INTO livestock_animals
+           (company_id, livestock_batch_id, tag_number, name, sex, breed, color, arrival_date, birth_date, birth_weight,
+            note, purchase_cost, livestock_mating_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12)`,
+        [
+          mother.company_id,
+          mother.livestock_batch_id,
+          tagNumber,
+          String(lamb.name || '').trim() || `${mother.tag_number} qo‘zisi`,
+          lamb.sex,
+          String(lamb.breed || '').trim() || mother.breed,
+          String(lamb.color || '').trim() || null,
+          body.birthDate,
+          lamb.weight ? Number(lamb.weight) : null,
+          String(lamb.note || '').trim() || null,
+          share,
+          req.params.id,
+        ]
+      );
+    }
+    await syncLivestockBatchTotals(client, mother.livestock_batch_id);
     await client.query('COMMIT');
     res.json({ ok: true });
   } catch (error) {
     await client.query('ROLLBACK');
-    handleDbError(res, error);
+    if (error.code === '23505') {
+      res.status(409).json({ error: 'Bu raqamli hayvon allaqachon bor.' });
+      return;
+    }
+    sendLivestockReceiptError(res, error);
   } finally {
     client.release();
   }
@@ -6313,17 +6556,216 @@ app.put('/api/livestock-matings/:id/fail', requireAuth, requireDocPermission('ed
   res.json({ ok: true });
 });
 
+// Tug'ishni bekor qiladi: qo'zilar o'chadi, onaning narxi tiklanadi, yozuv
+// yana "bo'g'oz" bo'ladi. Qo'zi sotilgan/nobud/qochirilgan bo'lsa - xato.
+async function undoLivestockBirth(client, matingId) {
+  const row = (
+    await client.query(
+      `SELECT lm.status, lm.mother_cost_before, ewe.id AS ewe_id, ewe.livestock_batch_id, ewe.livestock_sale_id, ewe.died_at
+       FROM livestock_matings lm JOIN livestock_animals ewe ON ewe.id = lm.ewe_id
+       WHERE lm.id = $1 FOR UPDATE OF lm`,
+      [matingId]
+    )
+  ).rows[0];
+  if (!row || row.status !== 'born') return row;
+  const lambIds = (
+    await client.query('SELECT id FROM livestock_animals WHERE livestock_mating_id = $1 FOR UPDATE', [matingId])
+  ).rows.map((r) => r.id);
+  await assertAnimalsDetachable(client, lambIds);
+  if (row.livestock_sale_id || row.died_at) throw new LivestockUserError('Ona sotilgan yoki nobud bo‘lgan, tug‘ishni bekor qilib bo‘lmaydi.');
+  await client.query('DELETE FROM livestock_animals WHERE livestock_mating_id = $1', [matingId]);
+  if (row.mother_cost_before !== null) {
+    await client.query('UPDATE livestock_animals SET purchase_cost = $1 WHERE id = $2', [row.mother_cost_before, row.ewe_id]);
+  }
+  await client.query(
+    `UPDATE livestock_matings SET status = 'pregnant', birth_date = NULL, mother_cost_before = NULL WHERE id = $1`,
+    [matingId]
+  );
+  if (row.livestock_batch_id) await syncLivestockBatchTotals(client, row.livestock_batch_id);
+  return row;
+}
+
 app.delete('/api/livestock-matings/:id', requireAuth, requireDocPermission('delete'), async (req, res) => {
   if (!(await matingBatchInScope(req, req.params.id))) {
     res.status(404).json({ error: 'Topilmadi.' });
     return;
   }
+  const client = await pool.connect();
   try {
-    await pool.query('DELETE FROM livestock_matings WHERE id = $1', [req.params.id]);
+    await client.query('BEGIN');
+    await undoLivestockBirth(client, req.params.id);
+    await client.query('DELETE FROM livestock_matings WHERE id = $1', [req.params.id]);
+    await client.query('COMMIT');
     res.json({ ok: true });
   } catch (error) {
-    handleDbError(res, error);
+    await client.query('ROLLBACK');
+    sendLivestockReceiptError(res, error);
+  } finally {
+    client.release();
   }
+});
+
+// Hujjatlar > Tug'ish o'chirilganda faqat tug'ish bekor bo'ladi, qochirish
+// yozuvi (bo'g'oz) qoladi.
+app.delete('/api/livestock-matings/:id/birth', requireAuth, requireDocPermission('delete'), async (req, res) => {
+  const mating = await matingBatchInScope(req, req.params.id);
+  if (!mating) return res.status(404).json({ error: 'Topilmadi.' });
+  if (mating.status !== 'born') return res.status(400).json({ error: 'Bu qo‘y hali tug‘magan.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await undoLivestockBirth(client, req.params.id);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    sendLivestockReceiptError(res, error);
+  } finally {
+    client.release();
+  }
+});
+
+// Nobud bo'lish: hayvon partiyada qoladi (tarix uchun), lekin zaxiradan
+// chiqadi va tannarxi shu kuni zarar bo'ladi. Faqat hamma boshi hayvon
+// kartasi bo'lgan partiyada (eski raqamsiz boshlar bo'lsa tannarx partiya
+// bo'yicha, alohida hayvonniki emas).
+app.put('/api/livestock-batches/:id/animals/death', requireAuth, requireDocPermission('edit'), async (req, res) => {
+  const body = req.body || {};
+  const animalIds = normalizeAnimalIds(body.animalIds);
+  if (!animalIds.length) return res.status(400).json({ error: 'Hayvon tanlanishi shart.' });
+  if (!body.diedAt) return res.status(400).json({ error: 'Sana kiritilishi shart.' });
+  if (!(await recordRegionInScope(req, 'livestock_batches', req.params.id))) {
+    return res.status(404).json({ error: 'Topilmadi.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const legacy = await client.query(
+      'SELECT COALESCE(SUM(legacy_head_count), 0)::int AS heads FROM livestock_receipts WHERE livestock_batch_id = $1',
+      [req.params.id]
+    );
+    if (legacy.rows[0].heads > 0) {
+      throw new LivestockUserError('Partiyada eski raqamsiz boshlar bor: avval Hayvon kirimida ularni hayvon bilan almashtiring.');
+    }
+    const animals = await client.query(
+      `SELECT la.id, COALESCE(lr.transaction_date, la.birth_date) AS received_on
+       FROM livestock_animals la LEFT JOIN livestock_receipts lr ON lr.id = la.livestock_receipt_id
+       WHERE la.id = ANY($1::int[]) AND la.livestock_batch_id = $2 AND la.livestock_sale_id IS NULL AND la.died_at IS NULL
+       FOR UPDATE OF la`,
+      [animalIds, req.params.id]
+    );
+    if (animals.rows.length !== animalIds.length) {
+      throw new LivestockUserError('Tanlanganlar orasida sotilgan yoki allaqachon nobud bo‘lgan hayvon bor.');
+    }
+    await client.query(
+      `UPDATE livestock_animals SET died_at = $1, death_note = $2, on_pasture = false WHERE id = ANY($3::int[])`,
+      [body.diedAt, String(body.note || '').trim() || null, animalIds]
+    );
+    // Bo'g'oz qo'y nobud bo'lsa, qochirish yozuvi bekor bo'ladi.
+    await client.query(`UPDATE livestock_matings SET status = 'failed' WHERE ewe_id = ANY($1::int[]) AND status = 'pregnant'`, [animalIds]);
+    await syncLivestockBatchTotals(client, req.params.id);
+    await client.query('COMMIT');
+    res.json({ updated: animalIds.length });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    sendLivestockReceiptError(res, error);
+  } finally {
+    client.release();
+  }
+});
+
+app.delete('/api/livestock-batches/:id/animals/:animalId/death', requireAuth, requireDocPermission('edit'), async (req, res) => {
+  if (!(await recordRegionInScope(req, 'livestock_batches', req.params.id))) {
+    return res.status(404).json({ error: 'Topilmadi.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `UPDATE livestock_animals SET died_at = NULL, death_note = NULL
+       WHERE id = $1 AND livestock_batch_id = $2 AND died_at IS NOT NULL`,
+      [req.params.animalId, req.params.id]
+    );
+    if (!result.rowCount) throw new LivestockUserError('Hayvon topilmadi yoki nobud deb belgilanmagan.');
+    await syncLivestockBatchTotals(client, req.params.id);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    sendLivestockReceiptError(res, error);
+  } finally {
+    client.release();
+  }
+});
+
+// Hayvonlar hisoboti: har bir hayvonning tannarxi (xarid + xarajat ulushi),
+// sotuv va foyda (nobud bo'lsa - zarar), nechta tug'gani va qo'zilari
+// (qo'chqor bo'lsa - nechta qo'zi otasi). Summalar partiya valyutasida.
+app.get('/api/reports/livestock-animals', requireAuth, async (req, res) => {
+  const regionScope = regionScopeSql(req, 'lb.region_id', 1);
+  const result = await pool.query(
+    `SELECT la.id, la.tag_number, la.name, la.sex, la.breed, la.color,
+       lb.id AS livestock_batch_id, lb.animal_name AS batch_name, lb.currency_id, c.name AS currency_name,
+       la.livestock_mating_id IS NOT NULL AS is_lamb, mother.tag_number AS mother_tag,
+       to_char(COALESCE(lr.transaction_date, la.birth_date, la.arrival_date), 'YYYY-MM-DD') AS arrived_on,
+       to_char(la.died_at, 'YYYY-MM-DD') AS died_at, la.livestock_sale_id IS NOT NULL AS is_sold,
+       to_char(ls.transaction_date, 'YYYY-MM-DD') AS sold_on,
+       la.purchase_cost, COALESCE(shares.total, 0) AS expense_cost,
+       la.purchase_cost + COALESCE(shares.total, 0) AS total_cost, la.sale_price,
+       CASE
+         WHEN la.livestock_sale_id IS NOT NULL THEN la.sale_price - la.purchase_cost - COALESCE(shares.total, 0)
+         WHEN la.died_at IS NOT NULL THEN -(la.purchase_cost + COALESCE(shares.total, 0))
+       END AS profit,
+       (SELECT COUNT(*)::int FROM livestock_matings m WHERE m.ewe_id = la.id AND m.status = 'born') AS birth_count,
+       (SELECT COUNT(*)::int FROM livestock_animals lamb JOIN livestock_matings m ON m.id = lamb.livestock_mating_id
+        WHERE m.ewe_id = la.id) AS lamb_count,
+       (SELECT COUNT(*)::int FROM livestock_animals lamb JOIN livestock_matings m ON m.id = lamb.livestock_mating_id
+        WHERE m.ram_id = la.id) AS sired_count,
+       EXISTS (SELECT 1 FROM livestock_matings m WHERE m.ewe_id = la.id AND m.status = 'pregnant') AS is_pregnant
+     FROM livestock_animals la
+     JOIN livestock_batches lb ON lb.id = la.livestock_batch_id
+     JOIN currencies c ON c.id = lb.currency_id
+     LEFT JOIN livestock_receipts lr ON lr.id = la.livestock_receipt_id
+     LEFT JOIN livestock_sales ls ON ls.id = la.livestock_sale_id
+     LEFT JOIN livestock_matings born ON born.id = la.livestock_mating_id
+     LEFT JOIN livestock_animals mother ON mother.id = born.ewe_id
+     LEFT JOIN (
+       SELECT sh.animal_id, SUM(sh.share) AS total FROM (${LIVESTOCK_ANIMAL_SHARES_SQL}) sh GROUP BY sh.animal_id
+     ) shares ON shares.animal_id = la.id
+     WHERE ${regionScope.sql}
+     ORDER BY lb.animal_name, length(la.tag_number), la.tag_number`,
+    regionScope.params
+  );
+  res.json(result.rows);
+});
+
+// Ko'payish hisoboti: har bir qo'y bo'yicha qochirishlar, tug'ishlar,
+// qo'zilar soni, oxirgi qochirish va kutilayotgan tug'ish.
+app.get('/api/reports/livestock-breeding', requireAuth, async (req, res) => {
+  const regionScope = regionScopeSql(req, 'lb.region_id', 1);
+  const result = await pool.query(
+    `SELECT ewe.id, ewe.tag_number, ewe.name, ewe.breed, lb.id AS livestock_batch_id, lb.animal_name AS batch_name,
+       to_char(ewe.died_at, 'YYYY-MM-DD') AS died_at, ewe.livestock_sale_id IS NOT NULL AS is_sold,
+       ewe.livestock_mating_id IS NOT NULL AS is_lamb,
+       COUNT(lm.id)::int AS mating_count,
+       COUNT(lm.id) FILTER (WHERE lm.status = 'born')::int AS birth_count,
+       COUNT(lm.id) FILTER (WHERE lm.status = 'failed')::int AS failed_count,
+       (SELECT COUNT(*)::int FROM livestock_animals lamb JOIN livestock_matings m2 ON m2.id = lamb.livestock_mating_id
+        WHERE m2.ewe_id = ewe.id) AS lamb_count,
+       to_char(MAX(lm.mating_date), 'YYYY-MM-DD') AS last_mating_date,
+       to_char(MAX(lm.birth_date), 'YYYY-MM-DD') AS last_birth_date,
+       to_char(MIN(lm.expected_birth_date) FILTER (WHERE lm.status = 'pregnant'), 'YYYY-MM-DD') AS expected_birth_date,
+       (SELECT ram.tag_number FROM livestock_matings m3 LEFT JOIN livestock_animals ram ON ram.id = m3.ram_id
+        WHERE m3.ewe_id = ewe.id ORDER BY m3.mating_date DESC, m3.id DESC LIMIT 1) AS last_ram_tag
+     FROM livestock_animals ewe
+     JOIN livestock_batches lb ON lb.id = ewe.livestock_batch_id
+     LEFT JOIN livestock_matings lm ON lm.ewe_id = ewe.id
+     WHERE ewe.sex = 'qoy' AND ${regionScope.sql}
+     GROUP BY ewe.id, lb.id
+     ORDER BY lb.animal_name, length(ewe.tag_number), ewe.tag_number`,
+    regionScope.params
+  );
+  res.json(result.rows);
 });
 
 // Dashboard ogohlantirishi: tug'ishiga 7 kun yoki kamroq qolgan (sanasi
@@ -6340,7 +6782,7 @@ app.get('/api/livestock-birth-alerts', requireAuth, async (req, res) => {
      JOIN livestock_animals ewe ON ewe.id = lm.ewe_id
      LEFT JOIN livestock_animals ram ON ram.id = lm.ram_id
      JOIN livestock_batches lb ON lb.id = ewe.livestock_batch_id
-     WHERE lm.status = 'pregnant' AND ewe.livestock_sale_id IS NULL
+     WHERE lm.status = 'pregnant' AND ewe.livestock_sale_id IS NULL AND ewe.died_at IS NULL
        AND lm.expected_birth_date <= CURRENT_DATE + $1::int AND ${regionScope.sql}
      ORDER BY lm.expected_birth_date, lm.id`,
     [LIVESTOCK_BIRTH_ALERT_DAYS, ...regionScope.params]
@@ -6356,11 +6798,12 @@ app.get('/api/livestock-batches/:id/summary', requireAuth, async (req, res) => {
     return;
   }
   const batchResult = await pool.query(
-    `SELECT lb.*, w.name AS warehouse_name, rg.name AS region_name, s.name AS supplier_name, c.name AS currency_name
+    `SELECT lb.*, w.name AS warehouse_name, rg.name AS region_name, c.name AS currency_name,
+       (SELECT string_agg(DISTINCT rs.name, ', ') FROM livestock_receipts lr JOIN suppliers rs ON rs.id = lr.supplier_id
+        WHERE lr.livestock_batch_id = lb.id) AS supplier_name
      FROM livestock_batches lb
      JOIN warehouses w ON w.id = lb.warehouse_id
      JOIN regions rg ON rg.id = lb.region_id
-     JOIN suppliers s ON s.id = lb.supplier_id
      JOIN currencies c ON c.id = lb.currency_id
      WHERE lb.id = $1`,
     [req.params.id]
@@ -6480,7 +6923,7 @@ app.post('/api/livestock-expenses', requireAuth, requireDocPermission('create'),
     if (batches.length !== batchIds.length) {
       throw Object.assign(new Error('Tanlangan partiyalardan biri aktiv emas yoki shu Hududga tegishli emas.'), { userError: true });
     }
-    const allocations = computeSplitAllocations(totalAmount, batches, splitMethod);
+    const allocations = await computeBatchCurrencyAllocations(client, totalAmount, cashRegisterId, batches, splitMethod, transactionDate, req.userCompanyId);
     const invoiceNumber = isValidInvoiceNumber(body.invoiceNumber) ? body.invoiceNumber : await getNextLivestockExpenseInvoiceNumber();
 
     const cashTransactionResult = await client.query(
@@ -6554,7 +6997,7 @@ app.put('/api/livestock-expenses/:id', requireAuth, requireDocPermission('edit')
     if (batches.length !== batchIds.length) {
       throw Object.assign(new Error('Tanlangan partiyalardan biri aktiv emas yoki shu Hududga tegishli emas.'), { userError: true });
     }
-    const allocations = computeSplitAllocations(totalAmount, batches, splitMethod);
+    const allocations = await computeBatchCurrencyAllocations(client, totalAmount, cashRegisterId, batches, splitMethod, transactionDate, req.userCompanyId);
 
     await client.query(
       `UPDATE livestock_expenses SET
@@ -7281,7 +7724,7 @@ app.post('/api/livestock-sales', requireAuth, requireDocPermission('create'), as
     }
     const animalIds = normalizeAnimalIds(saleAnimals.map((a) => a.id));
     const unsoldAnimals = await client.query(
-      'SELECT id FROM livestock_animals WHERE livestock_batch_id = $1 AND livestock_sale_id IS NULL FOR UPDATE',
+      'SELECT id FROM livestock_animals WHERE livestock_batch_id = $1 AND livestock_sale_id IS NULL AND died_at IS NULL FOR UPDATE',
       [livestockBatchId]
     );
     const unsoldIds = new Set(unsoldAnimals.rows.map((r) => r.id));
@@ -7292,6 +7735,7 @@ app.post('/api/livestock-sales', requireAuth, requireDocPermission('create'), as
       throw Object.assign(new Error('Tanlangan hayvonlar soni bosh soniga teng bo‘lishi kerak.'), { userError: true });
     }
     const unnumbered = Number(batchResult.rows[0].remaining_head_count) - unsoldIds.size;
+    // remaining_head_count'dan nobud bo'lganlar allaqachon ayirilgan.
     if (Number(headCount) - animalIds.length > unnumbered) {
       throw Object.assign(new Error('Sotilayotgan hayvonlarni raqami bo‘yicha tanlang.'), { userError: true });
     }
@@ -7578,6 +8022,105 @@ app.get('/api/reports/cash-flow-timeline', requireAuth, async (req, res) => {
   );
 });
 
+// Dashboard "Umumiy ko'rinish": tanlangan davr (va undan oldingi xuddi
+// shunday uzunlikdagi davr - o'zgarish foizi uchun) bo'yicha kassa oqimi,
+// kirim/chiqim toifalari, savdo va so'nggi operatsiyalar. Summalar KASSA
+// valyutasida qaytadi - kompaniya valyutasiga o'girish frontendda
+// (/api/exchange-rates), Dashboardning qolgan joylari kabi.
+//
+// Ichki harakatlar (Ichki o'tkazma oyoqlari va Konvertatsiya oyoqlari)
+// ATAYLAB chiqarib tashlanadi - ular pul kelishi/ketishi emas, o'z
+// kassalari orasida ko'chishi; aks holda bitta o'tkazma kirimni ham,
+// chiqimni ham bir vaqtda shishirib yuborardi. Partiya xarajati / Reys /
+// Reys rasxodi esa haqiqiy pul harakati - ular o'z toifasi bilan qoladi.
+app.get('/api/dashboard/overview', requireAuth, async (req, res) => {
+  const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const { from, to, prevFrom } = req.query;
+  if (!isDate(from) || !isDate(to) || !isDate(prevFrom)) {
+    res.status(400).json({ error: "Sana noto'g'ri." });
+    return;
+  }
+  const txScope = regionScopeSql(req, 'ct.region_id', 4, { nullable: true });
+  const classified = `
+    WITH tx AS (
+      SELECT ct.id, ct.doc_type, ct.transaction_date, ct.amount, ct.note,
+        cr.currency_id, cur.name AS currency_name, cr.name AS cash_register_name,
+        CASE ct.counterparty_type
+          WHEN 'supplier' THEN (SELECT name FROM suppliers WHERE id = ct.counterparty_id)
+          WHEN 'customer' THEN (SELECT name FROM customers WHERE id = ct.counterparty_id)
+          WHEN 'individual' THEN (SELECT name FROM individuals WHERE id = ct.counterparty_id)
+          WHEN 'investor' THEN (SELECT name FROM investors WHERE id = ct.counterparty_id)
+        END AS counterparty_name,
+        en.name AS expense_name_name,
+        CASE
+          WHEN EXISTS (SELECT 1 FROM livestock_expenses le WHERE le.cash_transaction_id = ct.id) THEN 'Chorvachilik xarajati'
+          WHEN EXISTS (SELECT 1 FROM cargo_trips cgt WHERE cgt.cash_transaction_id = ct.id) THEN 'Yuk tashish (reys)'
+          WHEN EXISTS (SELECT 1 FROM cargo_trip_expenses cte WHERE cte.cash_transaction_id = ct.id) THEN 'Reys rasxodi'
+          WHEN ct.counterparty_type = 'supplier' THEN CASE WHEN ct.doc_type = 'chiqim' THEN 'Ta''minotchiga to''lov' ELSE 'Ta''minotchidan kirim' END
+          WHEN ct.counterparty_type = 'customer' THEN CASE WHEN ct.doc_type = 'kirim' THEN 'Mijoz to''lovi' ELSE 'Mijozga qaytarish' END
+          WHEN ct.counterparty_type = 'individual' THEN CASE WHEN ct.doc_type = 'kirim' THEN 'Jismoniy shaxsdan kirim' ELSE 'Jismoniy shaxsga to''lov' END
+          WHEN ct.counterparty_type = 'investor' THEN CASE WHEN ct.doc_type = 'kirim' THEN 'Investordan kirim' ELSE 'Investorga to''lov' END
+          WHEN ct.income_category = 'kapital' THEN 'Kapital kirim'
+          WHEN ct.doc_type = 'chiqim' THEN COALESCE(et.name, 'Boshqa xarajat')
+          ELSE 'Boshqa daromad'
+        END AS category
+      FROM cash_transactions ct
+      JOIN cash_registers cr ON cr.id = ct.cash_register_id
+      JOIN currencies cur ON cur.id = cr.currency_id
+      LEFT JOIN expense_types et ON et.id = ct.expense_type_id
+      LEFT JOIN expense_names en ON en.id = ct.expense_name_id
+      WHERE ct.transaction_date >= $1 AND ct.transaction_date <= $2
+        AND ${txScope.sql}
+        AND NOT EXISTS (SELECT 1 FROM region_transfers rt WHERE rt.from_transaction_id = ct.id OR rt.to_transaction_id = ct.id)
+        AND NOT EXISTS (SELECT 1 FROM cash_conversions cc WHERE cc.from_transaction_id = ct.id OR cc.to_transaction_id = ct.id)
+    )`;
+  const txParams = [prevFrom, to, from, ...txScope.params];
+
+  const salesScope = regionScopeSql(req, 's.region_id', 3, { nullable: true });
+  const [daily, categories, recent, sales] = await Promise.all([
+    pool.query(
+      `${classified}
+      SELECT to_char(transaction_date, 'YYYY-MM-DD') AS day, currency_id,
+        COALESCE(SUM(CASE WHEN doc_type = 'kirim' THEN amount ELSE 0 END), 0) AS kirim,
+        COALESCE(SUM(CASE WHEN doc_type = 'chiqim' THEN amount ELSE 0 END), 0) AS chiqim
+      FROM tx WHERE $3::date IS NOT NULL
+      GROUP BY transaction_date, currency_id ORDER BY transaction_date`,
+      txParams
+    ),
+    pool.query(
+      `${classified}
+      SELECT doc_type, category, currency_id, SUM(amount) AS total, COUNT(*)::int AS count
+      FROM tx WHERE transaction_date >= $3
+      GROUP BY doc_type, category, currency_id`,
+      txParams
+    ),
+    pool.query(
+      `${classified}
+      SELECT id, doc_type, to_char(transaction_date, 'YYYY-MM-DD') AS day, amount, currency_id, currency_name,
+        cash_register_name, counterparty_name, expense_name_name, note, category
+      FROM tx WHERE transaction_date >= $3
+      ORDER BY transaction_date DESC, id DESC LIMIT 8`,
+      txParams
+    ),
+    pool.query(
+      `SELECT to_char(s.transaction_date, 'YYYY-MM-DD') AS day, s.currency_id,
+        SUM(s.total_amount) AS amount, SUM(s.total_profit) AS profit, COUNT(*)::int AS count
+      FROM sales s
+      WHERE s.transaction_date >= $1 AND s.transaction_date <= $2 AND ${salesScope.sql}
+      GROUP BY s.transaction_date, s.currency_id ORDER BY s.transaction_date`,
+      [prevFrom, to, ...salesScope.params]
+    ),
+  ]);
+
+  const num = (rows, keys) => rows.map((r) => ({ ...r, ...Object.fromEntries(keys.map((k) => [k, Number(r[k])])) }));
+  res.json({
+    daily: num(daily.rows, ['kirim', 'chiqim']),
+    categories: num(categories.rows, ['total']),
+    recent: num(recent.rows, ['amount']),
+    sales: num(sales.rows, ['amount', 'profit']),
+  });
+});
+
 // Hudud bo'yicha kassa sverkasi: yuqoridagi hisobotning kassa kesimidagi
 // varianti - har bir hudud ichida, o'sha hududga bog'liq Boshlang'ich
 // qoldiq/Kirim/Chiqim hujjatlari bo'lgan har bir Kassa alohida qatorda
@@ -7652,9 +8195,9 @@ app.get('/api/reports/region-balances', requireAuth, async (req, res) => {
         -fap.amount AS delta
       FROM fixed_asset_purchases fap
       UNION ALL
-      SELECT 'supplier' AS counterparty_type, lb.supplier_id AS counterparty_id, lb.currency_id, lb.region_id,
-        -lb.purchase_amount AS delta
-      FROM livestock_batches lb
+      SELECT 'supplier' AS counterparty_type, lr.supplier_id AS counterparty_id, lr.currency_id, lr.region_id,
+        -lr.total_amount AS delta
+      FROM livestock_receipts lr
       UNION ALL
       SELECT ls.counterparty_type AS counterparty_type, ls.counterparty_id, lb.currency_id, ls.region_id,
         ls.sale_amount AS delta
@@ -7735,9 +8278,9 @@ app.get('/api/reports/counterparty-balances', requireAuth, async (req, res) => {
         -fap.amount AS delta
       FROM fixed_asset_purchases fap
       UNION ALL
-      SELECT 'supplier' AS counterparty_type, lb.supplier_id AS counterparty_id, lb.currency_id, lb.region_id,
-        -lb.purchase_amount AS delta
-      FROM livestock_batches lb
+      SELECT 'supplier' AS counterparty_type, lr.supplier_id AS counterparty_id, lr.currency_id, lr.region_id,
+        -lr.total_amount AS delta
+      FROM livestock_receipts lr
       UNION ALL
       SELECT ls.counterparty_type AS counterparty_type, ls.counterparty_id, lb.currency_id, ls.region_id,
         ls.sale_amount AS delta
@@ -8032,7 +8575,8 @@ app.get('/api/reports/livestock-batches', requireAuth, async (req, res) => {
     `
     SELECT lb.id, lb.invoice_number, lb.transaction_date, lb.animal_name, lb.batch_type, lb.head_count, lb.remaining_head_count,
       lb.purchase_amount, lb.currency_id, c.name AS currency_name,
-      rg.name AS region_name, s.name AS supplier_name, lb.status,
+      rg.name AS region_name, (SELECT string_agg(DISTINCT rs.name, ', ') FROM livestock_receipts lr JOIN suppliers rs ON rs.id = lr.supplier_id
+        WHERE lr.livestock_batch_id = lb.id) AS supplier_name, lb.status,
       COALESCE(exp.total, 0) AS expense_total,
       COALESCE(pexp.total, 0) AS product_expense_total,
       lb.purchase_amount + COALESCE(exp.total, 0) + COALESCE(pexp.total, 0) AS total_cost,
@@ -8042,7 +8586,6 @@ app.get('/api/reports/livestock-batches', requireAuth, async (req, res) => {
     FROM livestock_batches lb
     JOIN currencies c ON c.id = lb.currency_id
     JOIN regions rg ON rg.id = lb.region_id
-    JOIN suppliers s ON s.id = lb.supplier_id
     LEFT JOIN (
       SELECT livestock_batch_id, SUM(amt) AS total,
         json_agg(json_build_object('label', name, 'amount', amt) ORDER BY name) AS breakdown
@@ -8199,10 +8742,10 @@ app.get('/api/reports/financial-balance', requireAuth, async (req, res) => {
       FROM investor_opening_balances iob
       WHERE ($1::int[] IS NULL OR iob.region_id = ANY($1)) AND iob.transaction_date <= COALESCE($4::date, CURRENT_DATE)
       UNION ALL
-      SELECT 'supplier' AS counterparty_type, lb.supplier_id AS counterparty_id, lb.currency_id,
-        -lb.purchase_amount AS delta
-      FROM livestock_batches lb
-      WHERE ($1::int[] IS NULL OR lb.region_id = ANY($1)) AND lb.transaction_date <= COALESCE($4::date, CURRENT_DATE)
+      SELECT 'supplier' AS counterparty_type, lr.supplier_id AS counterparty_id, lr.currency_id,
+        -lr.total_amount AS delta
+      FROM livestock_receipts lr
+      WHERE ($1::int[] IS NULL OR lr.region_id = ANY($1)) AND lr.transaction_date <= COALESCE($4::date, CURRENT_DATE)
       UNION ALL
       SELECT ls.counterparty_type, ls.counterparty_id, lb.currency_id,
         ls.sale_amount AS delta
@@ -8279,10 +8822,10 @@ app.get('/api/reports/financial-balance', requireAuth, async (req, res) => {
       FROM investor_opening_balances iob
       WHERE ($1::int[] IS NULL OR iob.region_id = ANY($1)) AND iob.transaction_date <= COALESCE($2::date, CURRENT_DATE)
       UNION ALL
-      SELECT 'supplier' AS counterparty_type, lb.supplier_id AS counterparty_id, lb.currency_id,
-        -lb.purchase_amount AS delta
-      FROM livestock_batches lb
-      WHERE ($1::int[] IS NULL OR lb.region_id = ANY($1)) AND lb.transaction_date <= COALESCE($2::date, CURRENT_DATE)
+      SELECT 'supplier' AS counterparty_type, lr.supplier_id AS counterparty_id, lr.currency_id,
+        -lr.total_amount AS delta
+      FROM livestock_receipts lr
+      WHERE ($1::int[] IS NULL OR lr.region_id = ANY($1)) AND lr.transaction_date <= COALESCE($2::date, CURRENT_DATE)
       UNION ALL
       SELECT ls.counterparty_type, ls.counterparty_id, lb.currency_id,
         ls.sale_amount AS delta
@@ -8646,9 +9189,9 @@ app.get('/api/counterparty-balance', requireAuth, async (req, res) => {
       FROM fixed_asset_purchases fap
       WHERE fap.counterparty_type = $1 AND fap.counterparty_id = $2 AND ($3::int[] IS NULL OR fap.region_id = ANY($3))
       UNION ALL
-      SELECT lb.currency_id, -lb.purchase_amount AS delta
-      FROM livestock_batches lb
-      WHERE $1 = 'supplier' AND lb.supplier_id = $2 AND ($3::int[] IS NULL OR lb.region_id = ANY($3))
+      SELECT lr.currency_id, -lr.total_amount AS delta
+      FROM livestock_receipts lr
+      WHERE $1 = 'supplier' AND lr.supplier_id = $2 AND ($3::int[] IS NULL OR lr.region_id = ANY($3))
       UNION ALL
       SELECT iob.currency_id, -iob.amount AS delta
       FROM investor_opening_balances iob
