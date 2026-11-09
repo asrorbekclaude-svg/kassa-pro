@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Kassa Pro — ulanish yo'q</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        height: 100vh;
+        display: grid;
+        place-items: center;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        color: #16323c;
+        background:
+          radial-gradient(60% 80% at 85% 10%, rgba(79, 150, 171, 0.55), transparent 60%),
+          radial-gradient(50% 70% at 10% 90%, rgba(42, 120, 214, 0.35), transparent 60%),
+          linear-gradient(135deg, #0b2530 0%, #12404f 55%, #1b5b6f 100%);
+      }
+      .card {
+        width: min(92vw, 420px);
+        background: #fff;
+        border-radius: 28px;
+        padding: 36px 32px 30px;
+        text-align: center;
+        box-shadow: 0 40px 90px rgba(0, 0, 0, 0.35);
+      }
+      .mark {
+        width: 56px; height: 56px; margin: 0 auto 18px;
+        display: grid; place-items: center;
+        border-radius: 18px; color: #fff; font-weight: 800; font-size: 1.4rem;
+        background: linear-gradient(135deg, #0f2f3b 0%, #17485a 60%, #1f6075 100%);
+      }
+      h1 { margin: 0 0 8px; font-size: 1.4rem; }
+      p { margin: 0 0 22px; color: #5f7d87; line-height: 1.55; }
+      button {
+        width: 100%; border: none; border-radius: 14px; padding: 14px 16px;
+        font: inherit; font-weight: 700; color: #fff; cursor: pointer;
+        background: linear-gradient(135deg, #0f2f3b 0%, #17485a 60%, #1f6075 100%);
+        box-shadow: 0 10px 22px rgba(15, 47, 59, 0.22);
+      }
+      small { display: block; margin-top: 14px; color: #8aa3ab; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="mark">K</div>
+      <h1>Serverga ulanib bo'lmadi</h1>
+      <p>Internet aloqasini tekshiring. Aloqa tiklangach, qayta urinib ko'ring.</p>
+      <button type="button" id="retry">Qayta urinish</button>
+      <small>Internet qaytsa, 15 soniyada avtomatik qayta uriniladi.</small>
+    </div>
+    <script>
+      const target = new URLSearchParams(location.search).get('url') || 'https://kassapro.duckdns.org/';
+      const go = () => { location.href = target; };
+      document.getElementById('retry').addEventListener('click', go);
+      window.addEventListener('online', go);
+      setTimeout(go, 15000);
+    </script>
+  </body>
+</html>

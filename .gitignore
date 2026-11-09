@@ -5,3 +5,7 @@ node_modules/
 
 # Server loglari - mashina holatiga xos, repozitoriyada saqlanmaydi
 *.log
+
+# Ish stoli ilovasi yig'ilgan fayllari (exe) - repozitoriyada saqlanmaydi
+/desktop/dist/
+/desktop/build/

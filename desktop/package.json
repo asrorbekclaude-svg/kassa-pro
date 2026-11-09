@@ -1,0 +1,47 @@
+{
+  "name": "kassa-pro-desktop",
+  "productName": "Kassa Pro",
+  "version": "1.0.0",
+  "description": "Kassa Pro - Windows uchun ish stoli ilovasi",
+  "author": "Kassa Pro",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "icon": "node build-icon.js",
+    "dist": "node build-icon.js && electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "uz.kassapro.desktop",
+    "productName": "Kassa Pro",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "offline.html",
+      "build/icon.png"
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "artifactName": "KassaPro-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Kassa Pro",
+      "artifactName": "KassaPro-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "KassaPro-Portable-${version}.${ext}"
+    }
+  }
+}
