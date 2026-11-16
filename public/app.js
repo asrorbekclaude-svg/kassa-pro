@@ -359,28 +359,71 @@ function setupAmountInput(inputEl, initialValue) {
 
 // Ikonkalar - ishonchli, o'zimiz yozgan SVG kodi. Pastda har biri raw() bilan
 // o'raladi, shunda html`` shabloni ularni ekranlamay, HTML sifatida joylaydi.
+// Ikonkalar to'plami - "duotone" uslubi: `.duo` qatlami yarim shaffof
+// to'ldirilgan fon (rangi currentColor'dan), ustida 1.8px chiziqlar.
+// HTML'dagi `data-icon="nom"` elementlari ham shu to'plamdan to'ldiriladi
+// (hydrateIcons), shuning uchun har bir ikonka bitta joyda.
 const ICON_SVG = {
-  edit: '<svg class="icon" viewBox="0 0 24 24"><path d="M13.5 4.5 4 14v4h4l9.5-9.5-4-4Z"/><path d="m14.5 3.5 2 2"/></svg>',
+  edit: '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M13.5 4.5 4 14v4h4l9.5-9.5Z"/><path d="M13.5 4.5 4 14v4h4l9.5-9.5-4-4Z"/><path d="m14.5 3.5 2 2"/></svg>',
   trash:
-    '<svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>',
+    '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M6 7h12l-1 13H7Z"/><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>',
   kirim:
-    '<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16V8m0 0-3.5 3.5M12 8l3.5 3.5"/></svg>',
+    '<svg class="icon" viewBox="0 0 24 24"><circle class="duo" cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9"/><path d="M12 16V8m0 0-3.5 3.5M12 8l3.5 3.5"/></svg>',
   chiqim:
-    '<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m0 0-3.5-3.5M12 16l3.5-3.5"/></svg>',
+    '<svg class="icon" viewBox="0 0 24 24"><circle class="duo" cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9"/><path d="M12 8v8m0 0-3.5-3.5M12 16l3.5-3.5"/></svg>',
   building:
-    '<svg class="icon" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M8 7h2M14 7h2M8 11h2M14 11h2M8 15h2M14 15h2"/></svg>',
-  coin: '<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1.4 1.1-2 2.5-2s2.5.7 2.5 2c0 2.5-5 1.5-5 4 0 1.3 1.1 2 2.5 2s2.5-.6 2.5-2"/></svg>',
+    '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M5 21V4.5A1.5 1.5 0 0 1 6.5 3h7A1.5 1.5 0 0 1 15 4.5V21Z"/><path d="M3 21h18M5 21V4.5A1.5 1.5 0 0 1 6.5 3h7A1.5 1.5 0 0 1 15 4.5V21M15 9h3.5a1.5 1.5 0 0 1 1.5 1.5V21"/><path d="M8.5 7h3M8.5 11h3M8.5 15h3"/></svg>',
+  coin: '<svg class="icon" viewBox="0 0 24 24"><circle class="duo" cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9"/><path d="M12 6.5v11M14.8 9.2c-.4-1-1.5-1.6-2.8-1.6-1.6 0-2.8.9-2.8 2.1 0 2.9 5.7 1.6 5.7 4.5 0 1.2-1.3 2.1-2.9 2.1-1.4 0-2.6-.7-2.9-1.8"/></svg>',
   wallet:
-    '<svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h13a1 1 0 0 1 1 1v2"/><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="16" cy="13.5" r="1.5"/></svg>',
-  user: '<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/></svg>',
-  tag: '<svg class="icon" viewBox="0 0 24 24"><path d="M12.6 3H5a2 2 0 0 0-2 2v7.6a2 2 0 0 0 .6 1.4l8.8 8.8a2 2 0 0 0 2.8 0l6.2-6.2a2 2 0 0 0 0-2.8L12.6 3Z"/><circle cx="8" cy="8" r="1.5"/></svg>',
+    '<svg class="icon" viewBox="0 0 24 24"><rect class="duo" x="3" y="7" width="18" height="13" rx="2.5"/><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H17a1 1 0 0 1 1 1v1"/><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M21 11.5h-4a2 2 0 0 0 0 4h4"/><circle cx="17" cy="13.5" r=".6" fill="currentColor"/></svg>',
+  user: '<svg class="icon" viewBox="0 0 24 24"><circle class="duo" cx="12" cy="8" r="4"/><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/></svg>',
+  tag: '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M12.6 3H5a2 2 0 0 0-2 2v7.6a2 2 0 0 0 .6 1.4l8.8 8.8a2 2 0 0 0 2.8 0l6.2-6.2a2 2 0 0 0 0-2.8Z"/><path d="M12.6 3H5a2 2 0 0 0-2 2v7.6a2 2 0 0 0 .6 1.4l8.8 8.8a2 2 0 0 0 2.8 0l6.2-6.2a2 2 0 0 0 0-2.8L12.6 3Z"/><circle cx="8" cy="8" r="1.5"/></svg>',
   usersRound:
-    '<svg class="icon" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><circle cx="17" cy="9" r="2.6"/><path d="M15 14c2.7.3 5 1.9 5 4.5"/></svg>',
+    '<svg class="icon" viewBox="0 0 24 24"><circle class="duo" cx="9" cy="8" r="3.4"/><circle cx="9" cy="8" r="3.4"/><path d="M2.5 19.5c0-3.3 2.9-5.5 6.5-5.5s6.5 2.2 6.5 5.5"/><path d="M16 4.8a3.2 3.2 0 0 1 0 6.3M18 14.3c2 .6 3.5 2.4 3.5 4.7"/></svg>',
   fileText:
-    '<svg class="icon" viewBox="0 0 24 24"><path d="M6 2.5h8l4.5 4.5v14.5H6Z"/><path d="M14 2.5V7h4.5M9 12.5h6M9 16h6M9 9h2"/></svg>',
+    '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M6 2.5h8l4.5 4.5v14.5H6Z"/><path d="M6 2.5h8l4.5 4.5v14.5H6Z"/><path d="M14 2.5V7h4.5M9 12.5h6M9 16h6M9 9h2"/></svg>',
+  home: '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M5 10.2 12 4.5l7 5.7V19a1 1 0 0 1-1 1h-3.5v-5.5h-5V20H6a1 1 0 0 1-1-1Z"/><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v9a1 1 0 0 0 1 1h3.5v-5.5h5V20H18a1 1 0 0 0 1-1v-9"/></svg>',
+  database:
+    '<svg class="icon" viewBox="0 0 24 24"><ellipse class="duo" cx="12" cy="5.5" rx="7" ry="2.5"/><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6"/><path d="M5 11.5v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6"/></svg>',
+  chart:
+    '<svg class="icon" viewBox="0 0 24 24"><rect class="duo" x="4" y="11" width="4" height="9" rx="1"/><rect class="duo" x="10" y="5" width="4" height="15" rx="1"/><rect class="duo" x="16" y="14" width="4" height="6" rx="1"/><rect x="4" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="16" y="14" width="4" height="6" rx="1"/></svg>',
+  gear: '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.5-2.4 1a7.7 7.7 0 0 0-2.6-1.5L14 2h-4l-.4 2.5a7.7 7.7 0 0 0-2.6 1.5l-2.4-1-2 3.5 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.5 2.4-1a7.7 7.7 0 0 0 2.6 1.5L10 22h4l.4-2.5a7.7 7.7 0 0 0 2.6-1.5l2.4 1 2-3.5-2-1.5Z"/><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.5-2.4 1a7.7 7.7 0 0 0-2.6-1.5L14 2h-4l-.4 2.5a7.7 7.7 0 0 0-2.6 1.5l-2.4-1-2 3.5 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.5 2.4-1a7.7 7.7 0 0 0 2.6 1.5L10 22h4l.4-2.5a7.7 7.7 0 0 0 2.6-1.5l2.4 1 2-3.5-2-1.5Z"/></svg>',
+  card: '<svg class="icon" viewBox="0 0 24 24"><rect class="duo" x="2.5" y="5" width="19" height="14" rx="2.5"/><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/></svg>',
+  swap: '<svg class="icon" viewBox="0 0 24 24"><circle class="duo" cx="12" cy="12" r="9"/><path d="M7 9.5h10l-3-3M17 14.5H7l3 3"/></svg>',
+  box: '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>',
+  paw: '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M12 12.5c-2.8 0-5.5 3.3-5.5 5.6 0 1.6 1.2 2.4 2.7 2.4 1.1 0 1.9-.5 2.8-.5s1.7.5 2.8.5c1.5 0 2.7-.8 2.7-2.4 0-2.3-2.7-5.6-5.5-5.6Z"/><path d="M12 12.5c-2.8 0-5.5 3.3-5.5 5.6 0 1.6 1.2 2.4 2.7 2.4 1.1 0 1.9-.5 2.8-.5s1.7.5 2.8.5c1.5 0 2.7-.8 2.7-2.4 0-2.3-2.7-5.6-5.5-5.6Z"/><ellipse cx="5" cy="10" rx="1.8" ry="2.3"/><ellipse cx="9.3" cy="5.8" rx="1.8" ry="2.4"/><ellipse cx="14.7" cy="5.8" rx="1.8" ry="2.4"/><ellipse cx="19" cy="10" rx="1.8" ry="2.3"/></svg>',
+  truck:
+    '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M2.5 6.5h11v10h-11Z"/><path d="M2.5 6.5h11v10h-11ZM13.5 9.5h4l3.5 3.5v3.5h-7.5"/><circle cx="7" cy="17.5" r="2"/><circle cx="17" cy="17.5" r="2"/></svg>',
+  briefcase:
+    '<svg class="icon" viewBox="0 0 24 24"><rect class="duo" x="3" y="7" width="18" height="13" rx="2.5"/><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3 12.5h18"/></svg>',
+  globe:
+    '<svg class="icon" viewBox="0 0 24 24"><circle class="duo" cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3Z"/></svg>',
+  receipt:
+    '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M5 3h14v18l-2.3-1.5L14.3 21 12 19.5 9.7 21l-2.4-1.5L5 21Z"/><path d="M5 3h14v18l-2.3-1.5L14.3 21 12 19.5 9.7 21l-2.4-1.5L5 21Z"/><path d="M8.5 8h7M8.5 12h7M8.5 15.5h4"/></svg>',
+  send: '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M21 3 3 10.5l7 2.5 2.5 7Z"/><path d="M21 3 3 10.5l7 2.5 2.5 7L21 3ZM10 13l4.5-4.5"/></svg>',
+  flag: '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M5 4h12l-2.5 4.5L17 13H5Z"/><path d="M5 21V4h12l-2.5 4.5L17 13H5"/></svg>',
+  scale:
+    '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M2.5 14.5 6 8l3.5 6.5a3.5 3.5 0 0 1-7 0ZM14.5 14.5 18 8l3.5 6.5a3.5 3.5 0 0 1-7 0Z"/><path d="M12 3v18M7 21h10M4 7h16M2.5 14.5 6 8l3.5 6.5a3.5 3.5 0 0 1-7 0ZM14.5 14.5 18 8l3.5 6.5a3.5 3.5 0 0 1-7 0Z"/></svg>',
+  pulse:
+    '<svg class="icon" viewBox="0 0 24 24"><rect class="duo" x="3" y="4" width="18" height="16" rx="3"/><path d="M3 12h4l2-4.5 4 9 2.5-6 1.5 1.5h4"/></svg>',
+  heart:
+    '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10Z"/><path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10Z"/></svg>',
+  list: '<svg class="icon" viewBox="0 0 24 24"><rect class="duo" x="3" y="3.5" width="18" height="17" rx="3"/><rect x="3" y="3.5" width="18" height="17" rx="3"/><path d="M7.5 8.5h.01M11 8.5h6M7.5 12h.01M11 12h6M7.5 15.5h.01M11 15.5h6"/></svg>',
+  layers:
+    '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="m12 3 9 5-9 5-9-5Z"/><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12.5 9 5 9-5M3 16.5l9 5 9-5"/></svg>',
+  bell: '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M12 3a6 6 0 0 0-6 6v3.5c0 .6-.2 1.2-.6 1.7L4 16h16l-1.4-1.8c-.4-.5-.6-1.1-.6-1.7V9a6 6 0 0 0-6-6Z"/><path d="M12 3a6 6 0 0 0-6 6v3.5c0 .6-.2 1.2-.6 1.7L4 16h16l-1.4-1.8c-.4-.5-.6-1.1-.6-1.7V9a6 6 0 0 0-6-6Z"/><path d="M9.5 19a2.5 2.5 0 0 0 5 0"/></svg>',
 };
 
+// HTML'dagi `<span data-icon="nom">` joylarini to'plamdagi SVG bilan to'ldiradi.
+function hydrateIcons(root = document) {
+  root.querySelectorAll('[data-icon]').forEach((el) => {
+    const svg = ICON_SVG[el.dataset.icon];
+    if (svg && !el.firstElementChild) el.innerHTML = svg;
+  });
+}
+
 const ICONS = Object.fromEntries(Object.entries(ICON_SVG).map(([name, svg]) => [name, raw(svg)]));
+hydrateIcons();
 
 const RESOURCE_ICON = {
   companies: 'building',
@@ -1617,6 +1660,237 @@ async function populateFinancialBalanceFilters() {
   }
 }
 
+// ---------- Balans: mobil ilova bilan bir xil ko'rinish ----------
+//
+// Mobil (reports_screen.dart: _BalanceHero / _BalanceSide / _BalanceLine) ning
+// web nusxasi: gradientli hero (Aktiv | Passiv jamlari + holat yorlig'i),
+// so'ng har bir tomon uchun karta - rangli tarkib chizig'i, har bir moddaning
+// ulushi, bosilganda tafsiloti; nolga teng moddalar bitta "N ta modda 0 ga
+// teng" qatoriga yig'iladi. Summalar loadFinancialBalance() hisoblagan
+// qiymatlarning o'zi - bu yerda faqat chiziladi.
+const BALANCE_ROW_STYLES = {
+  'Asosiy vositalar': ['briefcase', '#6366F1'],
+  'Ombor qoldiqlari': ['box', '#F59E0B'],
+  Kassa: ['wallet', '#10B981'],
+  'Ta‘minotchilardan haqqimiz': ['truck', '#0EA5E9'],
+  'Mijozlardan haqqimiz': ['tag', '#EC4899'],
+  'Jismoniy shaxslardan haqqimiz': ['user', '#8B5CF6'],
+  'Investorlardan haqqimiz': ['usersRound', '#14B8A6'],
+  Ustav: ['scale', '#64748B'],
+  'Ta‘minotchilardan qarzimiz': ['truck', '#0EA5E9'],
+  'Mijozlardan qarzimiz': ['tag', '#EC4899'],
+  'Jismoniy shaxslardan qarzimiz': ['user', '#8B5CF6'],
+  'Investorlarga qarzimiz': ['usersRound', '#14B8A6'],
+  'Investorlar kapitali': ['coin', '#F97316'],
+};
+
+function balanceRowModel(label, entries, toUsd) {
+  let total = 0;
+  let hasRate = true;
+  entries.forEach((entry) => {
+    if (entry.isDetail) return;
+    const usd = toUsd(entry.amount, entry.currencyId);
+    if (usd == null) hasRate = false;
+    else total += usd;
+  });
+  const [icon, color] = BALANCE_ROW_STYLES[label] || ['tag', '#64748B'];
+  const totalOrNull = entries.length ? (hasRate ? total : null) : 0;
+  return {
+    label,
+    entries,
+    total: totalOrNull,
+    icon,
+    color,
+    isZero: !entries.length || (totalOrNull != null && Math.abs(totalOrNull) < 0.005),
+    amountText:
+      totalOrNull != null ? formatUsd(totalOrNull) : entries.length ? amountFormatter.format(entries[0].amount) : '0',
+  };
+}
+
+function balanceSideHtml(side, rows, toUsd) {
+  const nonZero = rows.filter((r) => !r.isZero);
+  const zero = rows.filter((r) => r.isZero);
+  const absSum = nonZero.reduce((s, r) => s + Math.abs(r.total ?? 0), 0);
+  const share = (r) => (absSum > 0 && r.total != null ? Math.abs(r.total) / absSum : null);
+
+  const bar = absSum
+    ? html`<div class="fb-comp">
+        ${nonZero
+          .filter((r) => r.total != null && Math.abs(r.total) > 0)
+          .map(
+            (r) =>
+              html`<span class="fb-comp-seg" data-w="${(share(r) * 100).toFixed(2)}" style="background:${r.color}" title="${r.label}: ${(
+                share(r) * 100
+              ).toFixed(1)}%"></span>`
+          )}
+      </div>`
+    : '';
+
+  const lines = nonZero.map((r) => {
+    const s = share(r);
+    return html`
+      <div class="fb-line" style="--c:${r.color}">
+        <button type="button" class="fb-line-head" aria-expanded="false">
+          <span class="fb-line-ico">${ICONS[r.icon]}</span>
+          <span class="fb-line-main">
+            <span class="fb-line-top">
+              <span class="fb-line-label">${r.label}</span>
+              <span class="fb-line-amount ${r.total != null && r.total < 0 ? 'neg' : ''}">${r.amountText}</span>
+            </span>
+            <span class="fb-line-bottom">
+              <span class="fb-line-track"><span class="fb-line-fill" data-w="${s == null ? 0 : (s * 100).toFixed(2)}"></span></span>
+              <span class="fb-line-pct">${s == null ? '' : `${Math.round(s * 100)}%`}</span>
+              <span class="fb-chev" aria-hidden="true"></span>
+            </span>
+          </span>
+        </button>
+        <div class="fb-line-detail" hidden>
+          ${r.entries.map((entry) => {
+            const usd = toUsd(entry.amount, entry.currencyId);
+            return html`<div class="fb-entry">
+              <span class="fb-entry-label">${entry.currencyName}</span>
+              <span class="fb-entry-amount">
+                ${amountFormatter.format(entry.amount)}
+                ${usd != null ? html`<small>${formatUsd(usd)}</small>` : ''}
+              </span>
+            </div>`;
+          })}
+        </div>
+      </div>
+    `;
+  });
+
+  const zeroBlock = zero.length
+    ? html`
+        <div class="fb-zero">
+          <button type="button" class="fb-zero-head" aria-expanded="false">
+            <span class="fb-zero-ico" aria-hidden="true">−</span>
+            <span class="fb-zero-label">${zero.length} ta modda 0 ga teng</span>
+            <span class="fb-chev" aria-hidden="true"></span>
+          </button>
+          <div class="fb-zero-list" hidden>
+            ${zero.map(
+              (r) => html`<div class="fb-zero-row" style="--c:${r.color}">
+                <span class="fb-zero-row-ico">${ICONS[r.icon]}</span>
+                <span>${r.label}</span>
+                <strong>0</strong>
+              </div>`
+            )}
+          </div>
+        </div>
+      `
+    : '';
+
+  return html`
+    <section class="fb-side ${side.cls}">
+      <header class="fb-side-head">
+        <span class="fb-side-badge" style="background:linear-gradient(135deg, ${side.gradient[0]}, ${side.gradient[1]})">${ICONS[side.icon]}</span>
+        <span class="fb-side-titles">
+          <strong style="color:${side.gradient[0]}">${side.title}</strong>
+          <small>${side.subtitle}</small>
+        </span>
+        <span class="fb-side-total" style="color:${side.gradient[0]}">${side.total == null ? "Kurs yo'q" : formatUsd(side.total)}</span>
+      </header>
+      ${bar}
+      <div class="fb-lines">${lines}</div>
+      ${zeroBlock}
+    </section>
+  `;
+}
+
+// Hero'dagi jamlar 0 dan hisoblab chiqadi (mobil AnimatedAmount kabi).
+function animateBalanceAmount(el, target) {
+  if (!el) return;
+  const start = performance.now();
+  const duration = 1100;
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    el.textContent = formatUsd(target * eased);
+    if (t < 1) requestAnimationFrame(step);
+    else el.textContent = formatUsd(target);
+  };
+  requestAnimationFrame(step);
+}
+
+function renderModernBalance(container, { aktivModel, passivModel, toUsd, aktivTotal, passivTotal, hasRate }) {
+  if (!container) return;
+  const aktivRows = aktivModel.map(([label, entries]) => balanceRowModel(label, entries, toUsd));
+  const passivRows = passivModel.map(([label, entries]) => balanceRowModel(label, entries, toUsd));
+  const diff = aktivTotal - passivTotal;
+  const balanced = Math.abs(diff) < 0.01;
+
+  container.innerHTML = html`
+    <div class="fb-hero">
+      <div class="fb-hero-figs">
+        <div class="fb-hero-fig">
+          <span class="fb-hero-cap">${ICONS.kirim} AKTIV</span>
+          <strong class="fb-hero-amt" id="fb-hero-aktiv">${hasRate ? formatUsd(0) : "Kurs yo'q"}</strong>
+        </div>
+        <span class="fb-hero-div" aria-hidden="true"></span>
+        <div class="fb-hero-fig">
+          <span class="fb-hero-cap">${ICONS.scale} PASSIV</span>
+          <strong class="fb-hero-amt" id="fb-hero-passiv">${hasRate ? formatUsd(0) : "Kurs yo'q"}</strong>
+        </div>
+      </div>
+      ${hasRate
+        ? html`<span class="fb-hero-pill ${balanced ? 'ok' : 'bad'}">
+            ${balanced ? "✓ Balans to'g'ri: Aktiv = Passiv" : `⚠ Farq: ${formatUsd(diff)} (hisobga olinmagan)`}
+          </span>`
+        : ''}
+    </div>
+    <div class="fb-sides">
+      ${balanceSideHtml(
+        {
+          cls: 'aktiv',
+          title: 'Aktiv',
+          subtitle: "Kompaniya egalik qiladigan mablag'lar",
+          icon: 'kirim',
+          gradient: ['#047857', '#10B981'],
+          total: hasRate ? aktivTotal : null,
+        },
+        aktivRows,
+        toUsd
+      )}
+      ${balanceSideHtml(
+        {
+          cls: 'passiv',
+          title: 'Passiv',
+          subtitle: 'Manbalar va majburiyatlar',
+          icon: 'scale',
+          gradient: ['#C2410C', '#FB923C'],
+          total: hasRate ? passivTotal : null,
+        },
+        passivRows,
+        toUsd
+      )}
+    </div>
+  `.toString();
+
+  // Qatorlar va "0 ga teng" bloki ochilib-yopiladi.
+  container.querySelectorAll('.fb-line-head, .fb-zero-head').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const detail = btn.nextElementSibling;
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', String(open));
+      if (detail) detail.hidden = !open;
+    });
+  });
+
+  // Chiziqlar 0 dan o'sib chiqadi.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      container.querySelectorAll('[data-w]').forEach((el) => {
+        el.style.width = `${el.dataset.w}%`;
+      });
+    })
+  );
+  if (hasRate) {
+    animateBalanceAmount(container.querySelector('#fb-hero-aktiv'), aktivTotal);
+    animateBalanceAmount(container.querySelector('#fb-hero-passiv'), passivTotal);
+  }
+}
+
 async function loadFinancialBalance() {
   if (!financialBalanceAktivEl || !financialBalancePassivEl || !financialBalanceEmptyEl) return;
   await populateFinancialBalanceFilters();
@@ -1828,6 +2102,26 @@ async function loadFinancialBalance() {
   const aktivHtml = aktivRows.map((row) => row.html).join('');
   const passivHtml = passivRows.map((row) => row.html).join('');
 
+  // Yangi (mobil uslubidagi) ko'rinish uchun xuddi shu moddalar va ularning
+  // yozuvlari - tartib va nomlar yuqoridagi qatorlar bilan bir xil.
+  const aktivModel = [
+    ['Asosiy vositalar', fixedAssetEntries],
+    ['Ombor qoldiqlari', stockEntries],
+    ['Kassa', cashRegisterEntries],
+    ['Ta‘minotchilardan haqqimiz', entriesForCounterpartyType('supplier', 'receivable')],
+    ['Mijozlardan haqqimiz', entriesForCounterpartyType('customer', 'receivable')],
+    ['Jismoniy shaxslardan haqqimiz', entriesForCounterpartyType('individual', 'receivable')],
+    ['Investorlardan haqqimiz', entriesForCounterpartyType('investor', 'receivable')],
+  ];
+  const passivModel = [
+    ['Ustav', capitalEntries],
+    ['Ta‘minotchilardan qarzimiz', entriesForCounterpartyType('supplier', 'payable')],
+    ['Mijozlardan qarzimiz', entriesForCounterpartyType('customer', 'payable')],
+    ['Jismoniy shaxslardan qarzimiz', entriesForCounterpartyType('individual', 'payable')],
+    ['Investorlarga qarzimiz', entriesForCounterpartyType('investor', 'payable')],
+    ['Investorlar kapitali', investorCapitalEntries],
+  ];
+
   financialBalanceAktivEl.innerHTML = aktivHtml;
   financialBalancePassivEl.innerHTML = passivHtml;
 
@@ -1918,6 +2212,14 @@ async function loadFinancialBalance() {
         financialBalanceDiffEl.classList.add('hidden');
       }
     }
+    renderModernBalance(document.getElementById('financial-balance-modern'), {
+      aktivModel,
+      passivModel,
+      toUsd,
+      aktivTotal,
+      passivTotal,
+      hasRate,
+    });
   }
 }
 

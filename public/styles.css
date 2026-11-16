@@ -5506,3 +5506,813 @@ body {
   border-color: rgba(220, 38, 38, 0.35);
   background: rgba(220, 38, 38, 0.05);
 }
+
+/* ======================================================================
+   Ikonkalar (2026-11-09): duotone ikonkalar + rangli gradient plitkalar
+   va effektlar (burilish, yaltirash, nur, tebranish).
+   ====================================================================== */
+
+.icon .duo {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.2;
+}
+
+/* Rang palitrasi: --t1 (och) -> --t2 (to'q) */
+.tone-blue { --t1: #60a5fa; --t2: #1d4ed8; }
+.tone-teal { --t1: #2dd4bf; --t2: #0f766e; }
+.tone-green { --t1: #4ade80; --t2: #15803d; }
+.tone-red { --t1: #fb7185; --t2: #be123c; }
+.tone-orange { --t1: #fdba74; --t2: #ea580c; }
+.tone-amber { --t1: #fcd34d; --t2: #d97706; }
+.tone-violet { --t1: #c4b5fd; --t2: #6d28d9; }
+.tone-pink { --t1: #f9a8d4; --t2: #db2777; }
+.tone-cyan { --t1: #67e8f9; --t2: #0e7490; }
+.tone-slate { --t1: #94a3b8; --t2: #334155; }
+
+@keyframes ico-pop {
+  0% { transform: scale(0.82) rotate(-8deg); }
+  55% { transform: scale(1.12) rotate(4deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+
+@keyframes ico-shine {
+  from { transform: translateX(-130%) skewX(-18deg); }
+  to { transform: translateX(230%) skewX(-18deg); }
+}
+
+@keyframes ico-glow {
+  0%, 100% { box-shadow: 0 4px 12px color-mix(in srgb, var(--t2) 40%, transparent); }
+  50% { box-shadow: 0 6px 20px color-mix(in srgb, var(--t2) 65%, transparent); }
+}
+
+@keyframes bell-ring {
+  0%, 100% { transform: rotate(0); }
+  15% { transform: rotate(14deg); }
+  30% { transform: rotate(-12deg); }
+  45% { transform: rotate(9deg); }
+  60% { transform: rotate(-6deg); }
+  75% { transform: rotate(3deg); }
+}
+
+/* Umumiy plitka: yaltirash qatlami */
+.nav-icon,
+.grp-ico,
+.dash-kpi-icon,
+.item-lead-icon,
+.dash-recent-icon {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.nav-icon::after,
+.grp-ico::after,
+.dash-kpi-icon::after,
+.item-lead-icon::after,
+.dash-recent-icon::after {
+  content: '';
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  transform: translateX(-130%) skewX(-18deg);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* ---------- Yon menyu ---------- */
+.nav-icon[class*='tone-'] {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--t2);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--t1) 28%, #fff), color-mix(in srgb, var(--t1) 12%, #fff));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t2) 12%, transparent);
+  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.nav-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.nav-item:hover .nav-icon[class*='tone-'] {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--t1) 40%, #fff), color-mix(in srgb, var(--t1) 18%, #fff));
+  color: var(--t2);
+  transform: translateY(-1px) rotate(-8deg) scale(1.08);
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--t2) 22%, transparent);
+}
+
+.nav-item:hover .nav-icon::after,
+.doc-type-group summary:hover .grp-ico::after,
+.doc-type-card:hover .grp-ico::after,
+.dash-kpi:hover .dash-kpi-icon::after,
+.data-list > li:hover .item-lead-icon::after,
+.dash-recent-row:hover .dash-recent-icon::after {
+  animation: ico-shine 0.7s ease;
+}
+
+.nav-item.active .nav-icon[class*='tone-'] {
+  color: #fff;
+  background: linear-gradient(135deg, var(--t1), var(--t2));
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--t2) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  animation: ico-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), ico-glow 3s ease-in-out 0.5s infinite;
+}
+
+.nav-item.active .nav-icon .duo {
+  opacity: 0.35;
+}
+
+.nav-item.active:hover .nav-icon[class*='tone-'] {
+  transform: rotate(-8deg) scale(1.08);
+}
+
+/* Yig'ilgan menyuda ham plitka markazda qoladi */
+.sidebar.collapsed .nav-icon[class*='tone-'] {
+  margin: 0 auto;
+}
+
+/* ---------- Ichki menyu guruhlari va hisobotlar ---------- */
+.grp-ico {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--t2);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--t1) 30%, #fff), color-mix(in srgb, var(--t1) 12%, #fff));
+  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.grp-ico .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.doc-type-group summary {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.doc-type-group summary .grp-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.doc-type-group summary:hover .grp-ico,
+.doc-type-card:hover .grp-ico {
+  transform: rotate(-8deg) scale(1.1);
+}
+
+.doc-type-group[open] summary .grp-ico,
+#reports-subtabs .doc-type-card.active .grp-ico {
+  color: #fff;
+  background: linear-gradient(135deg, var(--t1), var(--t2));
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--t2) 40%, transparent);
+}
+
+.doc-type-group[open] summary .grp-ico .duo,
+#reports-subtabs .doc-type-card.active .grp-ico .duo {
+  opacity: 0.35;
+}
+
+/* Guruh ichidagi bandlar plitka bilan bir chiziqda boshlansin */
+.doc-type-group-items {
+  margin-left: 25px;
+}
+
+#reports-subtabs .doc-type-card {
+  gap: 10px;
+  padding: 7px 10px;
+}
+
+#reports-subtabs .doc-type-card.active::before {
+  display: none;
+}
+
+/* ---------- Dashboard KPI ikonkalari ---------- */
+.dash-kpi-icon.in,
+.dash-kpi-icon.out,
+.dash-kpi-icon.net,
+.dash-kpi-icon.sale {
+  color: #fff;
+  border-radius: 12px;
+  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.dash-kpi-icon.in { --t1: #4ade80; --t2: #15803d; }
+.dash-kpi-icon.out { --t1: #fb7185; --t2: #be123c; }
+.dash-kpi-icon.net { --t1: #60a5fa; --t2: #1d4ed8; }
+.dash-kpi-icon.sale { --t1: #c4b5fd; --t2: #6d28d9; }
+
+.dash-kpi-icon.in,
+.dash-kpi-icon.out,
+.dash-kpi-icon.net,
+.dash-kpi-icon.sale {
+  background: linear-gradient(135deg, var(--t1), var(--t2));
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--t2) 38%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.dash-kpi-icon .duo {
+  opacity: 0.3;
+}
+
+.dash-kpi:hover .dash-kpi-icon {
+  transform: rotate(-10deg) scale(1.1);
+}
+
+/* Hero (bank kartasi) ikonkasi - shisha effekti */
+.dash-kpi-hero .dash-kpi-icon {
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/* ---------- Ro'yxat ikonkalari ---------- */
+.item-lead-icon {
+  --t1: #7dd3c0;
+  --t2: #2c6478;
+  color: var(--t2);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--t1) 30%, #fff), color-mix(in srgb, var(--t1) 12%, #fff));
+  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.item-lead-icon.kirim,
+.dash-recent-icon.in {
+  --t1: #4ade80;
+  --t2: #15803d;
+}
+
+.item-lead-icon.chiqim,
+.dash-recent-icon.out {
+  --t1: #fb7185;
+  --t2: #be123c;
+}
+
+.item-lead-icon.kirim,
+.item-lead-icon.chiqim,
+.dash-recent-icon.in,
+.dash-recent-icon.out {
+  color: var(--t2);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--t1) 30%, #fff), color-mix(in srgb, var(--t1) 12%, #fff));
+  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.data-list > li:hover .item-lead-icon,
+.dash-recent-row:hover .dash-recent-icon {
+  color: #fff;
+  background: linear-gradient(135deg, var(--t1), var(--t2));
+  box-shadow: 0 5px 12px color-mix(in srgb, var(--t2) 35%, transparent);
+  transform: rotate(-8deg) scale(1.06);
+}
+
+.data-list > li:hover .item-lead-icon .duo,
+.dash-recent-row:hover .dash-recent-icon .duo {
+  opacity: 0.35;
+}
+
+/* ---------- Yuqori panel ---------- */
+.bell-ico {
+  display: inline-grid;
+  transform-origin: 50% 8%;
+}
+
+.icon-btn:hover .bell-ico {
+  animation: bell-ring 0.9s ease;
+}
+
+.icon-badge {
+  animation: ico-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+  box-shadow: 0 0 0 2px #fff, 0 4px 10px rgba(220, 38, 38, 0.4);
+}
+
+.item-icon-btn:hover {
+  transform: scale(1.08);
+}
+
+/* Harakatni kamaytirish so'ralgan bo'lsa - animatsiyalar o'chadi */
+@media (prefers-reduced-motion: reduce) {
+  .nav-icon,
+  .grp-ico,
+  .dash-kpi-icon,
+  .item-lead-icon,
+  .dash-recent-icon,
+  .bell-ico,
+  .icon-badge {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .nav-icon::after,
+  .grp-ico::after,
+  .dash-kpi-icon::after,
+  .item-lead-icon::after,
+  .dash-recent-icon::after {
+    display: none;
+  }
+}
+
+/* ======================================================================
+   Balans (2026-11-09): mobil ilovadagi ko'rinish bilan bir xil.
+   Eski Aktiv/Passiv kartalari va ustunlari yashiriladi (kod ishlaydi,
+   faqat ko'rinmaydi) - o'rniga #financial-balance-modern chiziladi.
+   ====================================================================== */
+
+#financial-balance-content > .usd-total-row,
+#financial-balance-diff,
+#financial-balance-columns {
+  display: none !important;
+}
+
+@keyframes fb-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.fb-modern {
+  display: grid;
+  gap: 18px;
+}
+
+.fb-modern:empty {
+  display: none;
+}
+
+/* ---------- Hero ---------- */
+.fb-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 28px;
+  padding: 22px 26px;
+  color: #fff;
+  background: linear-gradient(135deg, #0b4f4a 0%, #0f766e 55%, #10b981 100%);
+  box-shadow: 0 16px 36px rgba(15, 118, 110, 0.35);
+  animation: fb-in 0.45s ease both;
+}
+
+.fb-hero::before {
+  content: '';
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  right: -60px;
+  top: -80px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.fb-hero::after {
+  content: '';
+  position: absolute;
+  width: 160px;
+  height: 160px;
+  left: 38%;
+  bottom: -110px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.fb-hero-figs {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: stretch;
+  gap: 26px;
+}
+
+.fb-hero-fig {
+  flex: 1;
+  min-width: 0;
+}
+
+.fb-hero-div {
+  width: 1px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.fb-hero-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.fb-hero-cap .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.fb-hero-cap .icon .duo {
+  opacity: 0.3;
+}
+
+.fb-hero-amt {
+  display: block;
+  margin-top: 8px;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fb-hero-pill {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+}
+
+.fb-hero-pill.bad {
+  background: rgba(220, 38, 38, 0.85);
+}
+
+/* ---------- Tomonlar (Aktiv / Passiv) ---------- */
+.fb-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .fb-sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.fb-side {
+  background: #fff;
+  border: 1px solid var(--row-border, #e3ecef);
+  border-radius: 24px;
+  padding: 18px 18px 10px;
+  box-shadow: 0 1px 2px rgba(15, 47, 59, 0.04), 0 10px 28px rgba(15, 47, 59, 0.06);
+  animation: fb-in 0.45s ease both;
+}
+
+.fb-side.passiv {
+  animation-delay: 0.08s;
+}
+
+.fb-side-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fb-side-badge {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(15, 47, 59, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.fb-side-badge .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.fb-side-badge .icon .duo {
+  opacity: 0.3;
+}
+
+.fb-side-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fb-side-titles strong {
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.fb-side-titles small {
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fb-side-total {
+  flex: none;
+  font-size: 1.15rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tarkib chizig'i */
+.fb-comp {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin: 16px 0 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #eef3f5;
+}
+
+.fb-comp-seg {
+  display: block;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  transition: width 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Moddalar */
+.fb-lines {
+  display: grid;
+}
+
+.fb-line-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 6px;
+  margin: 0 -6px;
+  width: calc(100% + 12px);
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.fb-line-head:hover {
+  background: #f6fafb;
+}
+
+.fb-line-ico,
+.fb-zero-row-ico {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 15%, transparent);
+  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease, color 0.2s ease;
+}
+
+.fb-line-ico .icon {
+  width: 19px;
+  height: 19px;
+}
+
+.fb-line-head:hover .fb-line-ico,
+.fb-line-head[aria-expanded='true'] .fb-line-ico {
+  color: #fff;
+  background: var(--c);
+  transform: rotate(-8deg) scale(1.06);
+}
+
+.fb-line-head:hover .fb-line-ico .duo,
+.fb-line-head[aria-expanded='true'] .fb-line-ico .duo {
+  opacity: 0.35;
+}
+
+.fb-line-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fb-line-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.fb-line-label {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--ink, #0f2f3b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fb-line-amount {
+  flex: none;
+  font-weight: 800;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink, #0f2f3b);
+}
+
+.fb-line-amount.neg {
+  color: #dc2626;
+}
+
+.fb-line-bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fb-line-track {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c) 12%, transparent);
+}
+
+.fb-line-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--c);
+  transition: width 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.fb-line-pct {
+  width: 40px;
+  text-align: right;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-chev {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 3px 2px;
+  border-right: 2px solid #8aa3ab;
+  border-bottom: 2px solid #8aa3ab;
+  transform: rotate(45deg);
+  transition: transform 0.22s ease;
+}
+
+[aria-expanded='true'] > .fb-chev,
+[aria-expanded='true'] .fb-chev {
+  transform: rotate(-135deg);
+  margin-bottom: -3px;
+}
+
+/* Tafsilot */
+.fb-line-detail {
+  margin: 0 0 8px 50px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  border-left: 3px solid var(--c);
+  background: color-mix(in srgb, var(--c) 8%, transparent);
+  animation: fb-in 0.25s ease both;
+}
+
+.fb-line-detail[hidden],
+.fb-zero-list[hidden] {
+  display: none;
+}
+
+.fb-entry {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 0.84rem;
+}
+
+.fb-entry + .fb-entry {
+  border-top: 1px dashed color-mix(in srgb, var(--c) 25%, transparent);
+}
+
+.fb-entry-label {
+  min-width: 0;
+  color: var(--text);
+}
+
+.fb-entry-amount {
+  flex: none;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-entry-amount small {
+  display: block;
+  font-weight: 600;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+/* Nolga teng moddalar */
+.fb-zero {
+  margin-top: 4px;
+  border-top: 1px solid #edf2f4;
+}
+
+.fb-zero-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.fb-zero-ico {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.6px solid currentColor;
+  display: grid;
+  place-items: center;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.fb-zero-label {
+  flex: 1;
+}
+
+.fb-zero-list {
+  padding-bottom: 6px;
+}
+
+.fb-zero-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 4px;
+  opacity: 0.6;
+  font-size: 0.88rem;
+}
+
+.fb-zero-row span:not(.fb-zero-row-ico) {
+  flex: 1;
+}
+
+.fb-zero-row-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+}
+
+.fb-zero-row-ico .icon {
+  width: 15px;
+  height: 15px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fb-hero,
+  .fb-side,
+  .fb-line-detail {
+    animation: none;
+  }
+
+  .fb-comp-seg,
+  .fb-line-fill {
+    transition: none;
+  }
+}

@@ -9,7 +9,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236366f1'/%3E%3Ctext x='16' y='22' font-size='16' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3EK%3C/text%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="styles.css?v=20261109e" />
+    <link rel="stylesheet" href="styles.css?v=20261109g" />
   </head>
   <body>
     <div class="login-overlay" id="login-overlay">
@@ -165,9 +165,7 @@
           <div class="topbar-rates" id="topbar-rates"></div>
 
           <button type="button" class="icon-btn" title="Bildirishnomalar" aria-label="Bildirishnomalar">
-            <span aria-hidden="true">
-              <svg class="icon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-6 6v3.5c0 .6-.2 1.2-.6 1.7L4 16h16l-1.4-1.8c-.4-.5-.6-1.1-.6-1.7V9a6 6 0 0 0-6-6Z"/><path d="M9.5 19a2.5 2.5 0 0 0 5 0"/></svg>
-            </span>
+            <span aria-hidden="true" class="bell-ico" data-icon="bell"></span>
             <span class="icon-badge">2</span>
           </button>
 
@@ -209,23 +207,23 @@
         <aside class="sidebar" id="sidebar">
           <nav class="nav-menu" aria-label="Asosiy menyu">
             <button type="button" class="nav-item active" data-view="dashboard" title="Dashboard">
-              <span class="nav-icon"><svg class="icon" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/></svg></span>
+              <span class="nav-icon tone-blue" data-icon="home"></span>
               <span class="nav-label sidebar-label">Dashboard</span>
             </button>
             <button type="button" class="nav-item" data-view="documents" title="Hujjatlar">
-              <span class="nav-icon"><svg class="icon" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v5h5"/><path d="M8.5 13h7M8.5 16.5h7M8.5 9.5h3"/></svg></span>
+              <span class="nav-icon tone-orange" data-icon="fileText"></span>
               <span class="nav-label sidebar-label">Hujjatlar</span>
             </button>
             <button type="button" class="nav-item" data-view="data" title="Ma'lumotlar">
-              <span class="nav-icon"><svg class="icon" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6"/><path d="M5 11.5v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6"/></svg></span>
+              <span class="nav-icon tone-teal" data-icon="database"></span>
               <span class="nav-label sidebar-label">Ma'lumotlar</span>
             </button>
             <button type="button" class="nav-item" data-view="reports" title="Hisobotlar">
-              <span class="nav-icon"><svg class="icon" viewBox="0 0 24 24"><path d="M4 20V10M12 20V4M20 20v-7"/></svg></span>
+              <span class="nav-icon tone-violet" data-icon="chart"></span>
               <span class="nav-label sidebar-label">Hisobotlar</span>
             </button>
             <button type="button" class="nav-item" data-view="settings" title="Sozlamalar">
-              <span class="nav-icon"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.5-2.4 1a7.7 7.7 0 0 0-2.6-1.5L14 2h-4l-.4 2.5a7.7 7.7 0 0 0-2.6 1.5l-2.4-1-2 3.5 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.5 2.4-1a7.7 7.7 0 0 0 2.6 1.5L10 22h4l.4-2.5a7.7 7.7 0 0 0 2.6-1.5l2.4 1 2-3.5-2-1.5Z"/></svg></span>
+              <span class="nav-icon tone-slate" data-icon="gear"></span>
               <span class="nav-label sidebar-label">Sozlamalar</span>
             </button>
           </nav>
@@ -331,7 +329,7 @@
                 <h3 class="doc-type-sidebar-title">Hujjatlar</h3>
                 <nav id="doc-subtabs" role="tablist">
                   <details class="doc-type-group">
-                    <summary>To'lov hujjatlari</summary>
+                    <summary><span class="grp-ico tone-blue" data-icon="card" aria-hidden="true"></span><span class="grp-label">To'lov hujjatlari</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card active" data-doctype="payment-supplier">Ta‘minotchiga to'lov</button>
                       <button type="button" class="doc-type-card" data-doctype="payment-customer">Mijoz to'lovi</button>
@@ -340,7 +338,7 @@
                     </div>
                   </details>
                   <details class="doc-type-group">
-                    <summary>Kassa</summary>
+                    <summary><span class="grp-ico tone-green" data-icon="wallet" aria-hidden="true"></span><span class="grp-label">Kassa</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card" data-doctype="expense">Xarajat</button>
                       <button type="button" class="doc-type-card" data-doctype="capital-contribution">Kapital kirim</button>
@@ -351,21 +349,21 @@
                     </div>
                   </details>
                   <details class="doc-type-group">
-                    <summary>Asosiy vositalar</summary>
+                    <summary><span class="grp-ico tone-amber" data-icon="briefcase" aria-hidden="true"></span><span class="grp-label">Asosiy vositalar</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card" data-doctype="fixed-asset-purchase">Asosiy vosita sotib olish</button>
                       <button type="button" class="doc-type-card" data-doctype="fixed-asset-depreciation">Amortizatsiya</button>
                     </div>
                   </details>
                   <details class="doc-type-group">
-                    <summary>Ombor</summary>
+                    <summary><span class="grp-ico tone-orange" data-icon="box" aria-hidden="true"></span><span class="grp-label">Ombor</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card" data-doctype="goods-receipt">Mahsulot kirimi</button>
                       <button type="button" class="doc-type-card" data-doctype="sale">Savdo</button>
                     </div>
                   </details>
                   <details class="doc-type-group">
-                    <summary>Chorvachilik</summary>
+                    <summary><span class="grp-ico tone-pink" data-icon="paw" aria-hidden="true"></span><span class="grp-label">Chorvachilik</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card" data-doctype="livestock-receipt">Hayvon kirimi</button>
                       <button type="button" class="doc-type-card" data-doctype="livestock-expense">Partiya xarajati</button>
@@ -377,7 +375,7 @@
                     </div>
                   </details>
                   <details class="doc-type-group">
-                    <summary>Yuk tashish</summary>
+                    <summary><span class="grp-ico tone-cyan" data-icon="truck" aria-hidden="true"></span><span class="grp-label">Yuk tashish</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card" data-doctype="cargo-trip">Reys</button>
                       <button type="button" class="doc-type-card" data-doctype="cargo-trip-expense">Reys rasxodi</button>
@@ -440,7 +438,7 @@
                 <h3 class="doc-type-sidebar-title">Ma'lumotlar</h3>
                 <nav id="data-subtabs" role="tablist">
                   <details class="doc-type-group" data-category="org">
-                    <summary>Tashkiliy tuzilma</summary>
+                    <summary><span class="grp-ico tone-blue" data-icon="building" aria-hidden="true"></span><span class="grp-label">Tashkiliy tuzilma</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card subtab active" data-resource="companies" data-category="org">Kompaniya</button>
                       <button type="button" class="doc-type-card subtab" data-resource="branches" data-category="org">Filial</button>
@@ -450,28 +448,28 @@
                     </div>
                   </details>
                   <details class="doc-type-group" data-category="currency">
-                    <summary>Valyuta</summary>
+                    <summary><span class="grp-ico tone-teal" data-icon="globe" aria-hidden="true"></span><span class="grp-label">Valyuta</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card subtab" data-resource="currencies" data-category="currency">Valyuta</button>
                       <button type="button" class="doc-type-card subtab" data-resource="currency-rates" data-category="currency">Kurs</button>
                     </div>
                   </details>
                   <details class="doc-type-group" data-category="cash">
-                    <summary>Kassa</summary>
+                    <summary><span class="grp-ico tone-green" data-icon="wallet" aria-hidden="true"></span><span class="grp-label">Kassa</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card subtab" data-resource="cash-register-types" data-category="cash">Kassa turi</button>
                       <button type="button" class="doc-type-card subtab" data-resource="cash-registers" data-category="cash">Kassa</button>
                     </div>
                   </details>
                   <details class="doc-type-group" data-category="expense">
-                    <summary>Xarajat</summary>
+                    <summary><span class="grp-ico tone-red" data-icon="receipt" aria-hidden="true"></span><span class="grp-label">Xarajat</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card subtab" data-resource="expense-types" data-category="expense">Xarajat turi</button>
                       <button type="button" class="doc-type-card subtab" data-resource="expense-names" data-category="expense">Xarajat nomi</button>
                     </div>
                   </details>
                   <details class="doc-type-group" data-category="counterparties">
-                    <summary>Kontragentlar</summary>
+                    <summary><span class="grp-ico tone-violet" data-icon="usersRound" aria-hidden="true"></span><span class="grp-label">Kontragentlar</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card subtab" data-resource="suppliers" data-category="counterparties">Ta‘minotchi</button>
                       <button type="button" class="doc-type-card subtab" data-resource="customers" data-category="counterparties">Mijoz</button>
@@ -479,20 +477,20 @@
                     </div>
                   </details>
                   <details class="doc-type-group" data-category="investors">
-                    <summary>Investorlar</summary>
+                    <summary><span class="grp-ico tone-amber" data-icon="coin" aria-hidden="true"></span><span class="grp-label">Investorlar</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card subtab" data-resource="investors" data-category="investors">Investor</button>
                     </div>
                   </details>
                   <details class="doc-type-group" data-category="fixed-assets">
-                    <summary>Asosiy vositalar</summary>
+                    <summary><span class="grp-ico tone-amber" data-icon="briefcase" aria-hidden="true"></span><span class="grp-label">Asosiy vositalar</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card subtab" data-resource="fixed-asset-types" data-category="fixed-assets">Vosita turi</button>
                       <button type="button" class="doc-type-card subtab" data-resource="fixed-assets" data-category="fixed-assets">Asosiy vosita</button>
                     </div>
                   </details>
                   <details class="doc-type-group" data-category="products">
-                    <summary>Mahsulotlar</summary>
+                    <summary><span class="grp-ico tone-orange" data-icon="tag" aria-hidden="true"></span><span class="grp-label">Mahsulotlar</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card subtab" data-resource="product-types" data-category="products">Mahsulot turi</button>
                       <button type="button" class="doc-type-card subtab" data-resource="brands" data-category="products">Brend</button>
@@ -501,20 +499,20 @@
                     </div>
                   </details>
                   <details class="doc-type-group" data-category="livestock">
-                    <summary>Chorvachilik</summary>
+                    <summary><span class="grp-ico tone-pink" data-icon="paw" aria-hidden="true"></span><span class="grp-label">Chorvachilik</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card subtab" data-resource="livestock-batches" data-category="livestock">Partiyalar</button>
                       <button type="button" class="doc-type-card subtab" data-resource="livestock-animals" data-category="livestock">Hayvonlar</button>
                     </div>
                   </details>
                   <details class="doc-type-group" data-category="users" id="data-users-group">
-                    <summary>Foydalanuvchilar</summary>
+                    <summary><span class="grp-ico tone-slate" data-icon="user" aria-hidden="true"></span><span class="grp-label">Foydalanuvchilar</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card subtab" data-resource="users" data-category="users">Foydalanuvchilar</button>
                     </div>
                   </details>
                   <details class="doc-type-group" data-category="tg-accounts">
-                    <summary>Tg Account</summary>
+                    <summary><span class="grp-ico tone-cyan" data-icon="send" aria-hidden="true"></span><span class="grp-label">Tg Account</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card subtab" data-resource="tg-accounts" data-category="tg-accounts">Tg Account</button>
                     </div>
@@ -550,20 +548,20 @@
               <aside class="doc-type-sidebar">
                 <h3 class="doc-type-sidebar-title">Hisobotlar</h3>
                 <nav id="reports-subtabs" role="tablist">
-                  <button type="button" class="doc-type-card active" data-report="balance">Balans</button>
-                  <button type="button" class="doc-type-card" data-report="cashflow">Kassa oqimi</button>
-                  <button type="button" class="doc-type-card" data-report="livestock">Partiya hisoboti</button>
-                  <button type="button" class="doc-type-card" data-report="breeding">Ko'payish hisoboti</button>
-                  <button type="button" class="doc-type-card" data-report="animals">Hayvonlar hisoboti</button>
-                  <button type="button" class="doc-type-card" data-report="product-ledger">Mahsulot sverkasi</button>
-                  <button type="button" class="doc-type-card" data-report="cash-ledger">Kassa sverkasi</button>
-                  <button type="button" class="doc-type-card" data-report="other">Boshqa hisobotlar</button>
+                  <button type="button" class="doc-type-card active" data-report="balance"><span class="grp-ico tone-blue" data-icon="scale" aria-hidden="true"></span>Balans</button>
+                  <button type="button" class="doc-type-card" data-report="cashflow"><span class="grp-ico tone-green" data-icon="pulse" aria-hidden="true"></span>Kassa oqimi</button>
+                  <button type="button" class="doc-type-card" data-report="livestock"><span class="grp-ico tone-pink" data-icon="layers" aria-hidden="true"></span>Partiya hisoboti</button>
+                  <button type="button" class="doc-type-card" data-report="breeding"><span class="grp-ico tone-red" data-icon="heart" aria-hidden="true"></span>Ko'payish hisoboti</button>
+                  <button type="button" class="doc-type-card" data-report="animals"><span class="grp-ico tone-orange" data-icon="paw" aria-hidden="true"></span>Hayvonlar hisoboti</button>
+                  <button type="button" class="doc-type-card" data-report="product-ledger"><span class="grp-ico tone-amber" data-icon="box" aria-hidden="true"></span>Mahsulot sverkasi</button>
+                  <button type="button" class="doc-type-card" data-report="cash-ledger"><span class="grp-ico tone-teal" data-icon="list" aria-hidden="true"></span>Kassa sverkasi</button>
+                  <button type="button" class="doc-type-card" data-report="other"><span class="grp-ico tone-violet" data-icon="chart" aria-hidden="true"></span>Boshqa hisobotlar</button>
                 </nav>
               </aside>
 
               <div class="documents-main">
                 <div class="documents-main-header">
-                  <h3 class="section-subtitle">Hisobot</h3>
+                  <h3 class="section-subtitle">Balans</h3>
                   <div class="documents-main-actions">
                     <button type="button" class="icon-btn refresh-btn" id="reports-refresh-btn" title="Yangilash" aria-label="Yangilash">
                       <span aria-hidden="true">
@@ -604,6 +602,7 @@
                   </p>
 
                   <div id="financial-balance-content">
+                    <div class="fb-modern" id="financial-balance-modern"></div>
                     <div class="usd-total-row" id="financial-balance-usd-row">
                       <div class="usd-total-card aktiv">
                         <span class="usd-total-label">Aktiv</span>
@@ -959,7 +958,7 @@
                 <h3 class="doc-type-sidebar-title">Sozlamalar</h3>
                 <nav id="settings-doc-subtabs" role="tablist">
                   <details class="doc-type-group" open>
-                    <summary>Boshlang'ich holat</summary>
+                    <summary><span class="grp-ico tone-green" data-icon="flag" aria-hidden="true"></span><span class="grp-label">Boshlang'ich holat</span></summary>
                     <div class="doc-type-group-items">
                       <button type="button" class="doc-type-card active" data-doctype="opening-balance">Kassa qoldig'i</button>
                       <button type="button" class="doc-type-card" data-doctype="opening-debt">Kontragent qarzi</button>
@@ -1120,6 +1119,6 @@
       </div>
     </div>
 
-    <script src="app.js?v=20261109e"></script>
+    <script src="app.js?v=20261109g"></script>
   </body>
 </html>
