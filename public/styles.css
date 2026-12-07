@@ -6316,3 +6316,478 @@ body {
     transition: none;
   }
 }
+
+/* ======================================================================
+   Shajara (2026-11-16): Hisobotlar > Shajara - chapda onalik chizig'i
+   bo'yicha daraxt, o'ngda tanlangan hayvon kartasi (ajdodlari, qo'zilari,
+   bir onadan bo'lganlar). Ona - pushti, ota - ko'k belgi.
+   ====================================================================== */
+
+.pedigree-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 8px;
+}
+
+.pedigree-toolbar-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.pedigree-toolbar-actions .secondary-btn {
+  white-space: nowrap;
+}
+
+#pedigree-summary {
+  margin: 0 0 12px;
+}
+
+.pedigree-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.pedigree-tree-wrap {
+  min-width: 0;
+  border: 1px solid var(--row-border);
+  border-radius: 14px;
+  padding: 6px;
+  background: #fbfdfd;
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.pedigree-tree,
+.pedigree-children {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Ichma-ich bolalar: chap tomonda shoxcha chizig'i. */
+.pedigree-children {
+  margin-left: 15px;
+  padding-left: 12px;
+  border-left: 2px solid rgba(var(--accent-2-rgb), 0.22);
+}
+
+.pedigree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 2px;
+  border-radius: 10px;
+  min-height: 46px;
+}
+
+.pedigree-row:hover {
+  background: rgba(var(--accent-2-rgb), 0.07);
+}
+
+.pedigree-row.selected {
+  background: rgba(var(--accent-rgb), 0.11);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.pedigree-row.gone .pedigree-pick,
+.pedigree-row.context .pedigree-pick {
+  opacity: 0.55;
+}
+
+.pedigree-toggle,
+.pedigree-toggle-spacer {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+}
+
+.pedigree-toggle {
+  border: none;
+  background: none;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.pedigree-toggle:hover {
+  background: rgba(var(--accent-2-rgb), 0.14);
+  color: var(--text);
+}
+
+.pedigree-toggle.open {
+  transform: rotate(90deg);
+}
+
+.pedigree-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: none;
+  background: none;
+  padding: 4px 2px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pedigree-pick-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pedigree-pick-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pedigree-pick-meta,
+.pedigree-rel-meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pedigree-sex {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.pedigree-sex.sex-qoy,
+.pedigree-avatar.sex-qoy {
+  background: rgba(219, 39, 119, 0.12);
+  color: #db2777;
+}
+
+.pedigree-sex.sex-qochqor,
+.pedigree-avatar.sex-qochqor {
+  background: rgba(29, 78, 216, 0.12);
+  color: #1d4ed8;
+}
+
+.pedigree-chip {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: rgba(22, 163, 74, 0.12);
+  color: var(--success);
+}
+
+.pedigree-chip.pregnant {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+.pedigree-chip.gone {
+  background: rgba(23, 55, 66, 0.08);
+  color: var(--muted);
+}
+
+.pedigree-count {
+  flex: 0 0 auto;
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* ---------- Hayvon kartasi ---------- */
+.pedigree-detail {
+  position: sticky;
+  top: 12px;
+  min-width: 0;
+  border: 1px solid var(--row-border);
+  border-radius: 16px;
+  padding: 16px;
+  background: #fff;
+  box-shadow: var(--shadow-md);
+}
+
+.pedigree-detail-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.pedigree-detail-empty-icon .icon {
+  width: 42px;
+  height: 42px;
+  color: var(--accent-2);
+}
+
+.pedigree-detail-empty p {
+  margin: 0;
+  max-width: 260px;
+}
+
+.pedigree-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pedigree-avatar {
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.pedigree-detail-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.pedigree-detail-title h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.pedigree-detail-meta {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.pedigree-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin: 14px 0 4px;
+  padding: 10px 12px;
+  background: #f4f8f9;
+  border-radius: 12px;
+}
+
+.pedigree-facts div {
+  min-width: 0;
+}
+
+.pedigree-facts dt {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.pedigree-facts dd {
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.pedigree-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 16px 0 8px;
+}
+
+.pedigree-section-head h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.pedigree-section-count {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 6px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.1);
+  color: var(--accent);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.pedigree-section-note {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.pedigree-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+}
+
+.pedigree-edit-btn .icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* Ajdodlar: 2 avlod, klassik shajara - ota-onalar chapda (2 qator
+   balandlikda), buvi/bobolar o'ngda. */
+.pedigree-ancestors {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: repeat(4, auto);
+  gap: 6px 14px;
+}
+
+.pa-cell {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pa-parent {
+  justify-content: center;
+  position: relative;
+}
+
+/* Ota-onadan buvi/boboga ulovchi qavs. */
+.pa-parent::after {
+  content: "";
+  position: absolute;
+  right: -10px;
+  top: 25%;
+  bottom: 25%;
+  width: 6px;
+  border: 2px solid rgba(var(--accent-2-rgb), 0.3);
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+}
+
+.pa-mother { grid-column: 1; grid-row: 1 / span 2; }
+.pa-m1 { grid-column: 2; grid-row: 1; }
+.pa-m2 { grid-column: 2; grid-row: 2; }
+.pa-father { grid-column: 1; grid-row: 3 / span 2; }
+.pa-f1 { grid-column: 2; grid-row: 3; }
+.pa-f2 { grid-column: 2; grid-row: 4; }
+
+.pa-label {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.pedigree-relatives {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px;
+}
+
+.pedigree-rel {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--row-border);
+  border-radius: 12px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+button.pedigree-rel:hover {
+  border-color: rgba(var(--accent-rgb), 0.35);
+  background: rgba(var(--accent-2-rgb), 0.06);
+}
+
+.pedigree-rel.gone {
+  opacity: 0.6;
+}
+
+.pedigree-rel.unknown {
+  justify-content: center;
+  border-style: dashed;
+  color: var(--muted);
+  background: transparent;
+  cursor: default;
+  min-height: 42px;
+}
+
+.pedigree-rel-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pedigree-rel-text > span:first-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pedigree-none {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.pedigree-parents-animal {
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+  .pedigree-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pedigree-detail {
+    position: static;
+  }
+
+  .pedigree-tree-wrap {
+    max-height: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .pedigree-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pedigree-count {
+    display: none;
+  }
+
+  .pedigree-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pedigree-toggle {
+    transition: none;
+  }
+}

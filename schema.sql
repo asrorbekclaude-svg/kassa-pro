@@ -1620,3 +1620,14 @@ ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS note TEXT;
 ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS died_at DATE;
 ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS death_note TEXT;
 CREATE INDEX IF NOT EXISTS idx_livestock_animals_mating ON livestock_animals (livestock_mating_id);
+
+-- Shajara (2026-11-16). Ona/ota Tug'ish hujjatidan (livestock_mating_id ->
+-- livestock_matings.ewe_id/ram_id) olinadi. Tug'ish hujjatisiz kiritilgan
+-- hayvonga (sotib olingan yoki tizimdan oldin tug'ilgan qo'zi) kartada qo'lda
+-- belgilanadi: mother_id/father_id. Faqat shajara uchun - tannarxga ta'sir
+-- qilmaydi; tug'ilgan hayvonda server ularni yozmaydi. Ona/ota kartasini
+-- o'chirish server tomonda to'xtatiladi (ON DELETE SET NULL - zaxira).
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS mother_id INTEGER REFERENCES livestock_animals(id) ON DELETE SET NULL;
+ALTER TABLE livestock_animals ADD COLUMN IF NOT EXISTS father_id INTEGER REFERENCES livestock_animals(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_livestock_animals_mother ON livestock_animals (mother_id);
+CREATE INDEX IF NOT EXISTS idx_livestock_animals_father ON livestock_animals (father_id);

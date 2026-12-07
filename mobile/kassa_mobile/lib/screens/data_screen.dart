@@ -15,6 +15,7 @@ import '../widgets/lookup_form_sheet.dart';
 import '../widgets/product_form_sheet.dart';
 import '../widgets/tg_account_form_sheet.dart';
 import '../widgets/user_form_sheet.dart';
+import 'livestock_pedigree_screen.dart';
 
 enum _ResourceKind {
   lookup,
@@ -643,9 +644,15 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
       case _ResourceKind.livestockBatch:
         return ApiClient.instance.getLivestockBatches();
       case _ResourceKind.livestockAnimal:
-        return ApiClient.instance.getLivestockAnimalCards();
+        return ApiClient.instance.getLivestockAnimalCards().then((rows) {
+          // Qatorda "onasi A0003" ko'rsatish uchun.
+          _animalTags = {for (final row in rows) row.id: row.tagNumber};
+          return rows;
+        });
     }
   }
+
+  Map<int?, String> _animalTags = {};
 
   Future<void> _reload() async {
     setState(() {
@@ -965,17 +972,26 @@ class _ResourceDetailScreenState extends State<_ResourceDetailScreen> {
         break;
       case _ResourceKind.livestockAnimal:
         final row = item as LivestockAnimalCard;
+        final motherTag = _animalTags[row.motherId];
+        final fatherTag = _animalTags[row.fatherId];
         final subtitleParts = [
           row.sex == 'qochqor' ? "Qo'chqor" : "Qo'y",
           row.breed,
           row.color,
           row.arrivalDate?.split('-').reversed.join('.'),
+          if (motherTag != null) 'onasi $motherTag',
+          if (fatherTag != null) 'otasi $fatherTag',
         ].where((p) => p != null && p.isNotEmpty).join(' · ');
         tile = Card(
           child: ListTile(
             leading: _leadingIcon,
             title: Text('${row.tagNumber} · ${row.name}'),
             subtitle: Text(subtitleParts),
+            trailing: IconButton(
+              tooltip: 'Shajara',
+              icon: Icon(Icons.account_tree_rounded, color: widget.color),
+              onPressed: () => openLivestockPedigreeAnimal(context, row.id),
+            ),
           ),
         );
         break;

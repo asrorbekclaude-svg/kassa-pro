@@ -3,9 +3,12 @@ import 'package:intl/intl.dart';
 
 import '../api_client.dart';
 import '../models/models.dart';
+import 'livestock_parent_picker.dart';
 
 /// Add/edit form for Ma'lumotlar > Chorvachilik > Hayvonlar. The price is not
 /// here - it is written when the animal is picked inside a Partiya.
+/// Onasi/Otasi - shajara uchun (Tug'ish hujjatisiz kiritilgan hayvonga);
+/// tug'ilgan qo'zida ular Tug'ish hujjatidan, forma faqat ko'rsatadi.
 class LivestockAnimalFormSheet extends StatefulWidget {
   final LivestockAnimalCard? existing;
 
@@ -27,10 +30,23 @@ class _LivestockAnimalFormSheetState extends State<LivestockAnimalFormSheet> {
   bool _saving = false;
   String? _error;
 
+  /// Ona/ota tanlovi uchun kompaniyaning hayvonlari. Yuklanmasa (null)
+  /// ona/ota umuman yuborilmaydi - server mavjudini o'zgartirmaydi.
+  List<LivestockPedigreeNode>? _animals;
+  int? _motherId;
+  int? _fatherId;
+
+  bool get _isBorn => widget.existing?.isBorn ?? false;
+
   @override
   void initState() {
     super.initState();
     final existing = widget.existing;
+    _motherId = existing?.motherId;
+    _fatherId = existing?.fatherId;
+    ApiClient.instance.getLivestockPedigree().then((rows) {
+      if (mounted) setState(() => _animals = rows);
+    }).catchError((_) {});
     _tagController = TextEditingController(text: existing?.tagNumber ?? '');
     // Maxsus raqamni dastur beradi, foydalanuvchi xohlasa o'zgartiradi.
     if (existing == null) {
@@ -79,6 +95,8 @@ class _LivestockAnimalFormSheetState extends State<LivestockAnimalFormSheet> {
         'breed': _breedController.text.trim(),
         'color': _colorController.text.trim(),
         'arrivalDate': DateFormat('yyyy-MM-dd').format(_arrivalDate),
+        if (_animals != null && !_isBorn) 'motherId': _motherId,
+        if (_animals != null && !_isBorn) 'fatherId': _fatherId,
       });
       if (mounted) Navigator.of(context).pop(true);
     } on ApiException catch (error) {
@@ -86,6 +104,52 @@ class _LivestockAnimalFormSheetState extends State<LivestockAnimalFormSheet> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  List<Widget> _buildParentFields() {
+    final animals = _animals;
+    if (_isBorn) {
+      String tagOf(int? id) {
+        if (id == null) return "noma'lum";
+        for (final row in animals ?? const <LivestockPedigreeNode>[]) {
+          if (row.id == id) return row.label;
+        }
+        return '…';
+      }
+
+      return [
+        InputDecorator(
+          decoration: const InputDecoration(
+              labelText: "Onasi / otasi (Tug'ish hujjatidan)"),
+          child: Text(
+              'Onasi: ${tagOf(_motherId)}\nOtasi: ${tagOf(_fatherId)}'),
+        ),
+      ];
+    }
+    if (animals == null) {
+      return [
+        const InputDecorator(
+          decoration: InputDecoration(labelText: 'Onasi / otasi'),
+          child: LinearProgressIndicator(),
+        ),
+      ];
+    }
+    final id = widget.existing?.id;
+    return [
+      LivestockParentPickerField(
+        label: 'Onasi',
+        candidates: livestockParentCandidates(animals, id, 'qoy'),
+        value: _motherId,
+        onChanged: (value) => setState(() => _motherId = value),
+      ),
+      const SizedBox(height: 12),
+      LivestockParentPickerField(
+        label: 'Otasi',
+        candidates: livestockParentCandidates(animals, id, 'qochqor'),
+        value: _fatherId,
+        onChanged: (value) => setState(() => _fatherId = value),
+      ),
+    ];
   }
 
   @override
@@ -151,6 +215,8 @@ class _LivestockAnimalFormSheetState extends State<LivestockAnimalFormSheet> {
                   child: Text(DateFormat('dd.MM.yyyy').format(_arrivalDate)),
                 ),
               ),
+              const SizedBox(height: 12),
+              ..._buildParentFields(),
               if (_error != null) ...[
                 const SizedBox(height: 12),
                 Text(_error!,

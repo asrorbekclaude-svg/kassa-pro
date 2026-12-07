@@ -741,6 +741,26 @@ class ApiClient {
     });
   }
 
+  /// Shajara: kompaniyaning barcha hayvonlari ona/otasi bilan.
+  Future<List<LivestockPedigreeNode>> getLivestockPedigree() {
+    return _run(() async {
+      final response = await _dio.get('/api/livestock-pedigree');
+      return (response.data as List)
+          .cast<Map<String, dynamic>>()
+          .map(LivestockPedigreeNode.fromJson)
+          .toList();
+    });
+  }
+
+  /// Faqat ona/otani o'zgartiradi (Tug'ish hujjatisiz kiritilgan hayvonda).
+  Future<void> setLivestockParents(int animalId,
+      {required int? motherId, required int? fatherId}) {
+    return _run(() async {
+      await _dio.put('/api/livestock-animals/$animalId/parents',
+          data: {'motherId': motherId, 'fatherId': fatherId});
+    });
+  }
+
   /// Yangi karta uchun keyingi Maxsus raqam (A0012 -> A0013).
   Future<String> getNextLivestockAnimalTag() {
     return _run(() async {

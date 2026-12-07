@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../search.dart';
 import '../theme.dart';
 import '../widgets/effects.dart';
+import 'livestock_pedigree_screen.dart';
 
 const _amountFormat = appAmountFormat;
 
@@ -72,6 +73,12 @@ final _reportSections = [
         Icons.pets_rounded, (_) => const _AnimalsTab()),
     _ReportEntry("Ko'payish", "Qochirish, tug'ish va qo'zilar",
         Icons.child_friendly_rounded, (_) => const _BreedingTab()),
+    _ReportEntry(
+        'Shajara',
+        "Qaysi qo'zi kimning bolasi: ona, ota, avlodi",
+        Icons.account_tree_rounded,
+        (account) => LivestockPedigreeTab(
+            canEdit: account.isAdmin || account.canEditDocuments)),
     _ReportEntry('Partiya', "Partiyalar bo'yicha tannarx va xarajat",
         Icons.groups_rounded, (_) => const _LivestockBatchesTab()),
   ]),

@@ -401,7 +401,11 @@ async function syncTgAccountLinks(counterpartyType, counterpartyId, tgAccounts) 
 //                     to'ldirilganlari esa faqat o'z kompaniyasiga ko'rinadi.
 // Yozilmasa - kompaniya bo'yicha filtrlanmaydi (umumiy).
 function registerLookupResource({ route, table, parent, extraFields, afterSave, tgAccountType, orgScope, passive, beforeDelete, duplicateMessage }) {
-  const extras = extraFields || [];
+  const allExtras = extraFields || [];
+  // readOnly maydon faqat GET javobida chiqadi - umumiy POST/PUT uni
+  // yozmaydi ham, talab ham qilmaydi (masalan hayvonning ona/otasi:
+  // alohida tekshiriladi va afterSave'da yoziladi).
+  const extras = allExtras.filter((f) => !f.readOnly);
   const selfIsCompanyColumn = orgScope === 'company' && parent && parent.column === 'company_id';
 
   // Bitta qatorning SELECT shakli - GET (ro'yxat) va POST (yangi yaratilgan
@@ -419,10 +423,10 @@ function registerLookupResource({ route, table, parent, extraFields, afterSave, 
   // doim hammasini qaytaradi), lekin klient uni YANGI tanlov (select)
   // ro'yxatlarida ko'rsatmaydi (app.js'dagi passiveOptions() ga qarang).
   const passiveSelect = passive ? ', t.is_passive' : '';
-  const extraSelect = extras
+  const extraSelect = allExtras
     .map((f) => (f.select ? `, ${f.select} AS ${f.column}` : f.isValue ? `, t.${f.column} AS ${f.column}` : `, t.${f.column} AS ${f.column}, x_${f.column}.name AS ${f.column}_name`))
     .join('');
-  const extraJoin = extras
+  const extraJoin = allExtras
     .filter((f) => !f.isValue)
     .map((f) => `LEFT JOIN ${f.table} x_${f.column} ON x_${f.column}.id = t.${f.column}`)
     .join(' ');
@@ -1510,13 +1514,134 @@ app.get('/api/livestock-animals-next-tag', requireAuth, async (req, res) => {
   res.json({ tagNumber: await nextLivestockAnimalTag(req.userCompanyId) });
 });
 
-app.post('/api/livestock-animals', requireAuth, async (req, res, next) => {
-  const body = req.body || {};
-  if (!String(body.tagNumber || '').trim() && req.userCompanyId !== null) {
-    req.body = { ...body, tagNumber: await nextLivestockAnimalTag(req.userCompanyId) };
+// ---------- Shajara (2026-11-16) ----------
+// Hayvonning ona/otasi: Tug'ish hujjati orqali tug'ilgan bo'lsa - o'sha
+// qochirish yozuvidagi qo'y va qo'chqor (kartada o'zgartirilmaydi), aks
+// holda kartada qo'lda belgilangan mother_id/father_id (sotib olingan yoki
+// tizimdan oldin tug'ilgan qo'zilar uchun). Faqat shajara uchun - tannarxga
+// tegmaydi.
+const LIVESTOCK_PARENT_LINKS_SQL = `
+  SELECT la.id, la.company_id,
+    CASE WHEN la.livestock_mating_id IS NOT NULL THEN born.ewe_id ELSE la.mother_id END AS mother_id,
+    CASE WHEN la.livestock_mating_id IS NOT NULL THEN born.ram_id ELSE la.father_id END AS father_id
+  FROM livestock_animals la
+  LEFT JOIN livestock_matings born ON born.id = la.livestock_mating_id`;
+
+const hasBodyKey = (body, key) => Object.prototype.hasOwnProperty.call(body || {}, key);
+
+// '' / null -> null (belgilanmagan), musbat butun son -> id, qolgani -> NaN.
+function parseLivestockParentId(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : NaN;
+}
+
+// Qo'lda belgilangan ona/otani tekshiradi - xato matni yoki null.
+// animal: {id, company_id} (yangi kartada id = null). Ona - qo'y, ota -
+// qo'chqor, ikkalasi ham shu kompaniyadan, hayvonning o'zi yoki uning avlodi
+// emas (aks holda shajara aylanib qoladi).
+async function livestockParentsError(animal, motherId, fatherId) {
+  if (Number.isNaN(motherId) || Number.isNaN(fatherId)) return 'Onasi yoki otasi noto‘g‘ri tanlangan.';
+  const ids = [motherId, fatherId].filter((id) => id !== null);
+  if (!ids.length) return null;
+  if (animal.id !== null && ids.includes(animal.id)) return 'Hayvon o‘ziga ona yoki ota bo‘la olmaydi.';
+  const result = await pool.query('SELECT id, sex, company_id FROM livestock_animals WHERE id = ANY($1::int[])', [ids]);
+  const byId = new Map(result.rows.map((row) => [row.id, row]));
+  const mother = motherId === null ? null : byId.get(motherId);
+  const father = fatherId === null ? null : byId.get(fatherId);
+  if (motherId !== null && (!mother || mother.company_id !== animal.company_id)) return 'Onasi topilmadi.';
+  if (fatherId !== null && (!father || father.company_id !== animal.company_id)) return 'Otasi topilmadi.';
+  if (mother && mother.sex !== 'qoy') return 'Onasi qo‘y bo‘lishi kerak.';
+  if (father && father.sex !== 'qochqor') return 'Otasi qo‘chqor bo‘lishi kerak.';
+  if (animal.id !== null) {
+    const cycle = await pool.query(
+      `WITH RECURSIVE links AS (${LIVESTOCK_PARENT_LINKS_SQL} WHERE la.company_id = $1),
+       descendants AS (
+         SELECT id FROM links WHERE mother_id = $2 OR father_id = $2
+         UNION
+         SELECT l.id FROM links l JOIN descendants d ON l.mother_id = d.id OR l.father_id = d.id
+       )
+       SELECT EXISTS (SELECT 1 FROM descendants WHERE id = ANY($3::int[])) AS found`,
+      [animal.company_id, animal.id, ids]
+    );
+    if (cycle.rows[0].found) return 'Tanlangan hayvon shu hayvonning avlodi - u ona yoki ota bo‘la olmaydi.';
   }
+  return null;
+}
+
+// Shajarada ona (yoki qochirishda qo'y) bo'lib turgan hayvon qo'chqorga
+// aylansa (va aksincha) bog'lanishlar ma'nosiz bo'lib qoladi.
+async function livestockSexChangeError(animal, newSex) {
+  if (!newSex || newSex === animal.sex) return null;
+  const asMother = animal.sex === 'qoy';
+  const result = await pool.query(
+    asMother
+      ? `SELECT EXISTS (SELECT 1 FROM livestock_animals WHERE mother_id = $1)
+           OR EXISTS (SELECT 1 FROM livestock_matings WHERE ewe_id = $1) AS used`
+      : `SELECT EXISTS (SELECT 1 FROM livestock_animals WHERE father_id = $1)
+           OR EXISTS (SELECT 1 FROM livestock_matings WHERE ram_id = $1) AS used`,
+    [animal.id]
+  );
+  return result.rows[0].used
+    ? `Bu hayvon shajarada ${asMother ? 'ona' : 'ota'} bo‘lib turibdi, turini o‘zgartirib bo‘lmaydi.`
+    : null;
+}
+
+// POST/PUT /api/livestock-animals - umumiy ishlovchidan oldin: ona/otani
+// tekshiradi va raqamga keltiradi (yozish - afterSave'da). Kalit umuman
+// yuborilmasa (eski mobil ilova) bog'lanish o'zgarmaydi. Tug'ish orqali
+// tug'ilgan hayvonda ona/ota qochirish yozuvidan - yuborilganini tashlaymiz.
+async function checkLivestockAnimalParents(req, res, next) {
+  const body = { ...(req.body || {}) };
+  let animal = { id: null, company_id: req.userCompanyId, livestock_mating_id: null };
+  if (req.params.id) {
+    // Boshqa kompaniyaning kartasi bo'lsa - umumiy ishlovchi 404 qaytaradi.
+    if (!(await recordBelongsToCompany(req, 'livestock_animals', req.params.id))) return next();
+    const result = await pool.query('SELECT id, company_id, sex, livestock_mating_id FROM livestock_animals WHERE id = $1', [
+      req.params.id,
+    ]);
+    if (!result.rows[0]) return next();
+    animal = result.rows[0];
+    const sexError = await livestockSexChangeError(animal, body.sex);
+    if (sexError) return res.status(400).json({ error: sexError });
+  }
+  const sendsMother = hasBodyKey(body, 'motherId');
+  const sendsFather = hasBodyKey(body, 'fatherId');
+  if (animal.livestock_mating_id) {
+    delete body.motherId;
+    delete body.fatherId;
+  } else if (sendsMother || sendsFather) {
+    const motherId = sendsMother ? parseLivestockParentId(body.motherId) : null;
+    const fatherId = sendsFather ? parseLivestockParentId(body.fatherId) : null;
+    const error = await livestockParentsError(animal, motherId, fatherId);
+    if (error) return res.status(400).json({ error });
+    if (sendsMother) body.motherId = motherId;
+    if (sendsFather) body.fatherId = fatherId;
+  }
+  req.body = body;
   next();
-});
+}
+
+app.post(
+  '/api/livestock-animals',
+  requireAuth,
+  async (req, res, next) => {
+    const body = req.body || {};
+    if (!String(body.tagNumber || '').trim() && req.userCompanyId !== null) {
+      req.body = { ...body, tagNumber: await nextLivestockAnimalTag(req.userCompanyId) };
+    }
+    next();
+  },
+  checkLivestockAnimalParents
+);
+app.put('/api/livestock-animals/:id', requireAuth, checkLivestockAnimalParents);
+
+// Kartadagi (yoki Tug'ishdagi) ona/ota - ro'yxat javobida, tahrirlash
+// formasi to'ldirilishi uchun. is_born bo'lsa forma ularni o'zgartirmaydi.
+const LIVESTOCK_CARD_MOTHER_SQL = `(CASE WHEN t.livestock_mating_id IS NOT NULL
+  THEN (SELECT lm.ewe_id FROM livestock_matings lm WHERE lm.id = t.livestock_mating_id) ELSE t.mother_id END)`;
+const LIVESTOCK_CARD_FATHER_SQL = `(CASE WHEN t.livestock_mating_id IS NOT NULL
+  THEN (SELECT lm.ram_id FROM livestock_matings lm WHERE lm.id = t.livestock_mating_id) ELSE t.father_id END)`;
 
 registerLookupResource({
   route: 'livestock-animals',
@@ -1536,11 +1661,113 @@ registerLookupResource({
       required: false,
       select: "to_char(t.arrival_date, 'YYYY-MM-DD')",
     },
+    { bodyKey: 'motherId', column: 'mother_id', isValue: true, readOnly: true, select: LIVESTOCK_CARD_MOTHER_SQL },
+    { bodyKey: 'fatherId', column: 'father_id', isValue: true, readOnly: true, select: LIVESTOCK_CARD_FATHER_SQL },
+    { bodyKey: 'isBorn', column: 'is_born', isValue: true, readOnly: true, select: '(t.livestock_mating_id IS NOT NULL)' },
   ],
-  beforeDelete: async (id) => {
-    const result = await pool.query('SELECT livestock_batch_id FROM livestock_animals WHERE id = $1', [id]);
-    return result.rows[0]?.livestock_batch_id ? 'Bu hayvon kirim hujjatida, avval kirimdan oling.' : null;
+  // Ona/ota checkLivestockAnimalParents'da tekshirilgan; tug'ilgan hayvonga yozilmaydi.
+  afterSave: async (id, body) => {
+    const sets = [];
+    const params = [];
+    for (const [key, column] of [
+      ['motherId', 'mother_id'],
+      ['fatherId', 'father_id'],
+    ]) {
+      if (!hasBodyKey(body, key)) continue;
+      params.push(body[key]);
+      sets.push(`${column} = $${params.length}`);
+    }
+    if (!sets.length) return;
+    params.push(id);
+    await pool.query(
+      `UPDATE livestock_animals SET ${sets.join(', ')} WHERE id = $${params.length} AND livestock_mating_id IS NULL`,
+      params
+    );
   },
+  beforeDelete: async (id) => {
+    const result = await pool.query(
+      `SELECT la.livestock_batch_id,
+         EXISTS (SELECT 1 FROM livestock_animals c WHERE c.mother_id = la.id OR c.father_id = la.id) AS has_children
+       FROM livestock_animals la WHERE la.id = $1`,
+      [id]
+    );
+    const row = result.rows[0];
+    if (row?.livestock_batch_id) return 'Bu hayvon kirim hujjatida, avval kirimdan oling.';
+    if (row?.has_children) return 'Bu hayvon shajarada boshqa hayvonlarning onasi yoki otasi - avval ularning kartasidan olib tashlang.';
+    return null;
+  },
+});
+
+// Shajara kartasidan: faqat ona/otani o'zgartiradi, kartaning boshqa
+// maydonlariga tegmaydi.
+app.put('/api/livestock-animals/:id/parents', requireAuth, requireDocPermission('edit'), async (req, res) => {
+  if (!(await recordBelongsToCompany(req, 'livestock_animals', req.params.id))) {
+    res.status(404).json({ error: 'Topilmadi.' });
+    return;
+  }
+  const result = await pool.query('SELECT id, company_id, livestock_mating_id FROM livestock_animals WHERE id = $1', [req.params.id]);
+  const animal = result.rows[0];
+  if (!animal) {
+    res.status(404).json({ error: 'Topilmadi.' });
+    return;
+  }
+  if (animal.livestock_mating_id) {
+    res.status(400).json({ error: 'Bu hayvon Tug‘ish hujjati orqali tug‘ilgan - onasi va otasi o‘sha hujjatdan olinadi.' });
+    return;
+  }
+  const body = req.body || {};
+  const motherId = parseLivestockParentId(body.motherId);
+  const fatherId = parseLivestockParentId(body.fatherId);
+  const error = await livestockParentsError(animal, motherId, fatherId);
+  if (error) {
+    res.status(400).json({ error });
+    return;
+  }
+  try {
+    await pool.query('UPDATE livestock_animals SET mother_id = $1, father_id = $2 WHERE id = $3', [motherId, fatherId, animal.id]);
+    res.json({ ok: true });
+  } catch (dbError) {
+    handleDbError(res, dbError);
+  }
+});
+
+// Shajara: kompaniyaning barcha hayvonlari ona/otasi bilan - daraxtni klient
+// quradi. Kartalar kompaniya bo'yicha (Ma'lumotlar > Hayvonlar kabi), partiya
+// nomi esa faqat foydalanuvchi ko'ra oladigan hududdagi partiyaniki: hudud
+// sharti JOIN'da, WHERE'da emas - aks holda filial foydalanuvchisining
+// shajarasidan boshqa filialdagi ona yoki qo'zilar tushib qolardi.
+app.get('/api/livestock-pedigree', requireAuth, async (req, res) => {
+  const companyScope = companyScopeSql(req, 'la.company_id', 1);
+  const regionScope = regionScopeSql(req, 'lb.region_id', 2);
+  const result = await pool.query(
+    `SELECT la.id, la.tag_number, la.name, la.sex, la.breed, la.color,
+       links.mother_id, links.father_id,
+       CASE WHEN la.livestock_mating_id IS NOT NULL THEN 'birth'
+            WHEN la.mother_id IS NOT NULL OR la.father_id IS NOT NULL THEN 'manual' END AS parent_source,
+       to_char(la.birth_date, 'YYYY-MM-DD') AS birth_date,
+       to_char(COALESCE(lr.transaction_date, la.arrival_date), 'YYYY-MM-DD') AS arrived_on,
+       lb.id AS livestock_batch_id, lb.animal_name AS batch_name,
+       to_char(la.died_at, 'YYYY-MM-DD') AS died_at,
+       la.livestock_sale_id IS NOT NULL AS is_sold,
+       to_char(ls.transaction_date, 'YYYY-MM-DD') AS sold_on,
+       to_char(pregnancy.expected_birth_date, 'YYYY-MM-DD') AS expected_birth_date,
+       pregnancy.ram_id AS expected_father_id
+     FROM livestock_animals la
+     JOIN (${LIVESTOCK_PARENT_LINKS_SQL}) links ON links.id = la.id
+     LEFT JOIN livestock_batches lb ON lb.id = la.livestock_batch_id AND ${regionScope.sql}
+     LEFT JOIN livestock_receipts lr ON lr.id = la.livestock_receipt_id
+     LEFT JOIN livestock_sales ls ON ls.id = la.livestock_sale_id
+     LEFT JOIN LATERAL (
+       SELECT lm.expected_birth_date, lm.ram_id FROM livestock_matings lm
+       WHERE lm.ewe_id = la.id AND lm.status = 'pregnant'
+       ORDER BY lm.expected_birth_date, lm.id
+       LIMIT 1
+     ) pregnancy ON true
+     WHERE ${companyScope.sql}
+     ORDER BY length(la.tag_number), la.tag_number`,
+    [...companyScope.params, ...regionScope.params]
+  );
+  res.json(result.rows);
 });
 
 // Kurs tarixi - ikkita valyuta orasida (currency_id "nimaning kursi",
@@ -6573,6 +6800,14 @@ async function undoLivestockBirth(client, matingId) {
   ).rows.map((r) => r.id);
   await assertAnimalsDetachable(client, lambIds);
   if (row.livestock_sale_id || row.died_at) throw new LivestockUserError('Ona sotilgan yoki nobud bo‘lgan, tug‘ishni bekor qilib bo‘lmaydi.');
+  // Qo'zi kartasi o'chadi - unga qo'lda bog'langan avlod jim yo'qolmasin.
+  const linked = await client.query(
+    'SELECT EXISTS (SELECT 1 FROM livestock_animals WHERE mother_id = ANY($1::int[]) OR father_id = ANY($1::int[])) AS linked',
+    [lambIds]
+  );
+  if (linked.rows[0].linked) {
+    throw new LivestockUserError('Qo‘zilardan biri shajarada boshqa hayvonning onasi yoki otasi, tug‘ishni bekor qilib bo‘lmaydi.');
+  }
   await client.query('DELETE FROM livestock_animals WHERE livestock_mating_id = $1', [matingId]);
   if (row.mother_cost_before !== null) {
     await client.query('UPDATE livestock_animals SET purchase_cost = $1 WHERE id = $2', [row.mother_cost_before, row.ewe_id]);

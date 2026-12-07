@@ -2161,6 +2161,12 @@ class LivestockAnimalCard {
   final String? color;
   final String? arrivalDate;
 
+  /// Shajara: ona/ota. [isBorn] bo'lsa Tug'ish hujjatidan (kartada
+  /// o'zgartirilmaydi), aks holda kartada qo'lda belgilangan.
+  final int? motherId;
+  final int? fatherId;
+  final bool isBorn;
+
   LivestockAnimalCard({
     required this.id,
     required this.tagNumber,
@@ -2169,6 +2175,9 @@ class LivestockAnimalCard {
     this.breed,
     this.color,
     this.arrivalDate,
+    this.motherId,
+    this.fatherId,
+    this.isBorn = false,
   });
 
   factory LivestockAnimalCard.fromJson(Map<String, dynamic> json) {
@@ -2180,6 +2189,89 @@ class LivestockAnimalCard {
       breed: json['breed'] as String?,
       color: json['color'] as String?,
       arrivalDate: json['arrival_date'] as String?,
+      motherId: (json['mother_id'] as num?)?.toInt(),
+      fatherId: (json['father_id'] as num?)?.toInt(),
+      isBorn: json['is_born'] as bool? ?? false,
+    );
+  }
+}
+
+/// Hisobotlar > Shajara: kompaniyaning bitta hayvoni va uning ona/otasi
+/// (`/api/livestock-pedigree`). Daraxtni ilova o'zi quradi.
+class LivestockPedigreeNode {
+  final int id;
+  final String tagNumber;
+  final String name;
+  final String sex; // 'qoy' | 'qochqor'
+  final String? breed;
+  final String? color;
+  final int? motherId;
+  final int? fatherId;
+
+  /// 'birth' - Tug'ish hujjatidan, 'manual' - kartada qo'lda, null - noma'lum.
+  final String? parentSource;
+  final String? birthDate;
+  final String? arrivedOn;
+  final int? batchId;
+  final String? batchName;
+  final String? diedAt;
+  final bool isSold;
+  final String? soldOn;
+
+  /// Bo'g'oz bo'lsa: taxminiy tug'ish sanasi va qo'chqori.
+  final String? expectedBirthDate;
+  final int? expectedFatherId;
+
+  LivestockPedigreeNode({
+    required this.id,
+    required this.tagNumber,
+    required this.name,
+    required this.sex,
+    this.breed,
+    this.color,
+    this.motherId,
+    this.fatherId,
+    this.parentSource,
+    this.birthDate,
+    this.arrivedOn,
+    this.batchId,
+    this.batchName,
+    this.diedAt,
+    this.isSold = false,
+    this.soldOn,
+    this.expectedBirthDate,
+    this.expectedFatherId,
+  });
+
+  bool get isRam => sex == 'qochqor';
+  bool get isDead => diedAt != null;
+  bool get isGone => isSold || isDead;
+  bool get isBorn => parentSource == 'birth';
+
+  /// "A0012 · Oqbosh" (nomi raqamning o'zi bo'lsa - faqat raqam).
+  String get label =>
+      name.isNotEmpty && name != tagNumber ? '$tagNumber · $name' : tagNumber;
+
+  factory LivestockPedigreeNode.fromJson(Map<String, dynamic> json) {
+    return LivestockPedigreeNode(
+      id: json['id'] as int,
+      tagNumber: json['tag_number'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      sex: json['sex'] as String? ?? 'qoy',
+      breed: json['breed'] as String?,
+      color: json['color'] as String?,
+      motherId: (json['mother_id'] as num?)?.toInt(),
+      fatherId: (json['father_id'] as num?)?.toInt(),
+      parentSource: json['parent_source'] as String?,
+      birthDate: json['birth_date'] as String?,
+      arrivedOn: json['arrived_on'] as String?,
+      batchId: (json['livestock_batch_id'] as num?)?.toInt(),
+      batchName: json['batch_name'] as String?,
+      diedAt: json['died_at'] as String?,
+      isSold: json['is_sold'] as bool? ?? false,
+      soldOn: json['sold_on'] as String?,
+      expectedBirthDate: json['expected_birth_date'] as String?,
+      expectedFatherId: (json['expected_father_id'] as num?)?.toInt(),
     );
   }
 }

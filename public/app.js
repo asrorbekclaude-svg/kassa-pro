@@ -140,6 +140,7 @@ const reportsOtherPanelEl = document.getElementById('reports-other-panel');
 const reportsLivestockPanelEl = document.getElementById('reports-livestock-panel');
 const reportsBreedingPanelEl = document.getElementById('reports-breeding-panel');
 const reportsAnimalsPanelEl = document.getElementById('reports-animals-panel');
+const reportsPedigreePanelEl = document.getElementById('reports-pedigree-panel');
 const reportsProductLedgerPanelEl = document.getElementById('reports-product-ledger-panel');
 const reportsCashLedgerPanelEl = document.getElementById('reports-cash-ledger-panel');
 
@@ -412,6 +413,7 @@ const ICON_SVG = {
   layers:
     '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="m12 3 9 5-9 5-9-5Z"/><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12.5 9 5 9-5M3 16.5l9 5 9-5"/></svg>',
   bell: '<svg class="icon" viewBox="0 0 24 24"><path class="duo" d="M12 3a6 6 0 0 0-6 6v3.5c0 .6-.2 1.2-.6 1.7L4 16h16l-1.4-1.8c-.4-.5-.6-1.1-.6-1.7V9a6 6 0 0 0-6-6Z"/><path d="M12 3a6 6 0 0 0-6 6v3.5c0 .6-.2 1.2-.6 1.7L4 16h16l-1.4-1.8c-.4-.5-.6-1.1-.6-1.7V9a6 6 0 0 0-6-6Z"/><path d="M9.5 19a2.5 2.5 0 0 0 5 0"/></svg>',
+  tree: '<svg class="icon" viewBox="0 0 24 24"><rect class="duo" x="8.5" y="2.5" width="7" height="5.5" rx="1.6"/><rect x="8.5" y="2.5" width="7" height="5.5" rx="1.6"/><rect class="duo" x="2.5" y="16" width="7" height="5.5" rx="1.6"/><rect x="2.5" y="16" width="7" height="5.5" rx="1.6"/><rect class="duo" x="14.5" y="16" width="7" height="5.5" rx="1.6"/><rect x="14.5" y="16" width="7" height="5.5" rx="1.6"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/></svg>',
 };
 
 // HTML'dagi `<span data-icon="nom">` joylarini to'plamdagi SVG bilan to'ldiradi.
@@ -1470,6 +1472,411 @@ async function loadLivestockAnimalsReport() {
   }
   drawLivestockAnimalsReport();
 }
+
+// ---------- Shajara (Hisobotlar > Shajara) ----------
+// Daraxt onalik chizig'i bo'yicha: har bir hayvon onasining ostida (onasi
+// noma'lum bo'lsa - otasining ostida, ikkalasi ham noma'lum bo'lsa - ildiz,
+// masalan sotib olingan hayvon). Hayvon tanlansa yonida kartasi: ajdodlari
+// (ona/ota, buvi/bobo), qo'zilari va bir onadan bo'lganlar - har birini bosib
+// o'tish mumkin. Ma'lumot /api/livestock-pedigree'dan bir marta olinadi.
+// Ona/ota: Tug'ish hujjatidan (o'zgarmaydi) yoki kartada qo'lda.
+const pedigreeState = {
+  rows: [],
+  byId: new Map(),
+  childrenOf: new Map(), // ona yoki ota id -> bolalari
+  expanded: new Set(),
+  selectedId: null,
+  revealSelected: false,
+};
+
+function livestockAnimalLabel(row) {
+  return [row.tag_number, row.name && row.name !== row.tag_number ? row.name : null].filter(Boolean).join(' · ');
+}
+
+// Tug'ilgan bo'lsa tug'ilgan sanasi, bo'lmasa kelgan sanasi.
+function pedigreeDateLabel(row) {
+  if (row.birth_date) return `tug'ilgan ${livestockDateLabel(row.birth_date)}`;
+  return row.arrived_on ? `kelgan ${livestockDateLabel(row.arrived_on)}` : '';
+}
+
+function pedigreeStatus(row) {
+  if (row.died_at) return { label: `Nobud · ${livestockDateLabel(row.died_at)}`, tone: 'gone' };
+  if (row.is_sold) return { label: row.sold_on ? `Sotilgan · ${livestockDateLabel(row.sold_on)}` : 'Sotilgan', tone: 'gone' };
+  if (row.expected_birth_date) return { label: `Bo'g'oz · ${livestockDateLabel(row.expected_birth_date)}`, tone: 'pregnant' };
+  return null;
+}
+
+function pedigreeChildrenIndex(rows) {
+  const childrenOf = new Map();
+  const add = (parentId, child) => {
+    if (!parentId) return;
+    if (!childrenOf.has(parentId)) childrenOf.set(parentId, []);
+    childrenOf.get(parentId).push(child);
+  };
+  rows.forEach((row) => {
+    add(row.mother_id, row);
+    add(row.father_id, row);
+  });
+  // Bolalar yoshi bo'yicha: avval kattasi.
+  const dateOf = (r) => r.birth_date || r.arrived_on || '9999';
+  childrenOf.forEach((list) => list.sort((a, b) => dateOf(a).localeCompare(dateOf(b)) || a.id - b.id));
+  return childrenOf;
+}
+
+// Hayvonning barcha avlodi (ikkala chiziq bo'yicha) - ona/ota tanlovidan
+// chiqarib tashlash uchun (server ham tekshiradi: aylanib qolmasin).
+function livestockDescendantIds(childrenOf, id) {
+  const found = new Set();
+  const stack = [id];
+  while (stack.length) {
+    const current = stack.pop();
+    (childrenOf.get(current) || []).forEach((child) => {
+      if (found.has(child.id) || child.id === id) return;
+      found.add(child.id);
+      stack.push(child.id);
+    });
+  }
+  return found;
+}
+
+// Ona/ota tanlovi: shu jinsdagi hayvonlar, hayvonning o'zi va avlodi
+// chiqarib tashlanadi. Nobud/sotilganlar ham bor - ular ham ona bo'lgan.
+function livestockParentOptionsHtml(rows, animalId, sex, selectedId) {
+  const excluded = animalId ? livestockDescendantIds(pedigreeChildrenIndex(rows), animalId) : new Set();
+  const options = rows.filter((r) => r.sex === sex && r.id !== animalId && !excluded.has(r.id));
+  return html`<option value="">Noma'lum</option>${options.map(
+    (r) =>
+      html`<option value="${r.id}" ${r.id === selectedId ? raw('selected') : ''}>${livestockAnimalLabel(r)}${
+        r.died_at ? ' (nobud)' : r.is_sold ? ' (sotilgan)' : ''
+      }</option>`
+  )}`;
+}
+
+// Daraxtdagi o'rni: onasi bo'lsa onasi, bo'lmasa otasi (ro'yxatda bo'lsa).
+function pedigreeTreeParentId(row) {
+  if (row.mother_id && pedigreeState.byId.has(row.mother_id)) return row.mother_id;
+  if (row.father_id && pedigreeState.byId.has(row.father_id)) return row.father_id;
+  return null;
+}
+
+function pedigreeTreeChildren(id) {
+  return (pedigreeState.childrenOf.get(id) || []).filter((child) => pedigreeTreeParentId(child) === id);
+}
+
+function pedigreeAncestorIds(id) {
+  const ids = [];
+  const seen = new Set([id]);
+  let parentId = pedigreeTreeParentId(pedigreeState.byId.get(id));
+  while (parentId && !seen.has(parentId)) {
+    ids.push(parentId);
+    seen.add(parentId);
+    parentId = pedigreeTreeParentId(pedigreeState.byId.get(parentId));
+  }
+  return ids;
+}
+
+function pedigreeCountLabel(row) {
+  const children = pedigreeState.childrenOf.get(row.id) || [];
+  if (!children.length) return '';
+  const all = livestockDescendantIds(pedigreeState.childrenOf, row.id).size;
+  const main = row.sex === 'qochqor' ? `${children.length} qo'zi otasi` : `${children.length} qo'zi`;
+  return all > children.length ? `${main} · avlodi ${all}` : main;
+}
+
+function pedigreeSexMark(row) {
+  return html`<span class="pedigree-sex sex-${row.sex}" title="${LIVESTOCK_SEX_LABELS[row.sex] || ''}">${row.sex === 'qochqor' ? '♂' : '♀'}</span>`;
+}
+
+function drawPedigreeTree() {
+  const treeEl = document.getElementById('pedigree-tree');
+  if (!treeEl) return;
+  const query = document.getElementById('pedigree-search').value.trim().toLowerCase();
+  const aliveOnly = document.getElementById('pedigree-status').value === 'alive';
+  const rows = pedigreeState.rows;
+  const filtering = !!query || aliveOnly;
+
+  // Filtr bo'lsa - mos kelganlar va ularning ajdodlari (yo'l ko'rinsin).
+  let visible = null;
+  const matches = new Set();
+  if (filtering) {
+    visible = new Set();
+    rows.forEach((row) => {
+      if (aliveOnly && (row.died_at || row.is_sold)) return;
+      if (query && !row.tag_number.toLowerCase().includes(query) && !(row.name || '').toLowerCase().includes(query)) return;
+      matches.add(row.id);
+      visible.add(row.id);
+      pedigreeAncestorIds(row.id).forEach((id) => visible.add(id));
+    });
+  }
+
+  const renderNode = (row, depth, seen) => {
+    if (seen.has(row.id) || (visible && !visible.has(row.id))) return '';
+    seen.add(row.id);
+    const children = pedigreeTreeChildren(row.id).filter((child) => !visible || visible.has(child.id));
+    const open = children.length > 0 && (filtering || pedigreeState.expanded.has(row.id));
+    const status = pedigreeStatus(row);
+    const meta = [row.breed, pedigreeDateLabel(row), row.batch_name].filter(Boolean).join(' · ');
+    const classes = ['pedigree-row'];
+    if (row.id === pedigreeState.selectedId) classes.push('selected');
+    if (row.died_at || row.is_sold) classes.push('gone');
+    if (filtering && !matches.has(row.id)) classes.push('context');
+    return html`<li class="pedigree-node" data-id="${row.id}">
+      <div class="${classes.join(' ')}">
+        ${
+          children.length
+            ? html`<button type="button" class="pedigree-toggle ${open ? 'open' : ''}" data-toggle="${row.id}" aria-expanded="${open ? 'true' : 'false'}" aria-label="${open ? 'Yopish' : 'Ochish'}">▸</button>`
+            : html`<span class="pedigree-toggle-spacer" aria-hidden="true"></span>`
+        }
+        <button type="button" class="pedigree-pick" data-pick="${row.id}">
+          ${pedigreeSexMark(row)}
+          <span class="pedigree-pick-text">
+            <span class="pedigree-pick-title"><strong>${row.tag_number}</strong>${row.name && row.name !== row.tag_number ? html` ${row.name}` : ''}</span>
+            ${meta ? html`<span class="pedigree-pick-meta">${meta}</span>` : ''}
+          </span>
+        </button>
+        ${status ? html`<span class="pedigree-chip ${status.tone}">${status.label}</span>` : ''}
+        <span class="pedigree-count">${pedigreeCountLabel(row)}</span>
+      </div>
+      ${open ? html`<ul class="pedigree-children">${children.map((child) => raw(renderNode(child, depth + 1, seen)))}</ul>` : ''}
+    </li>`;
+  };
+
+  const seen = new Set();
+  const roots = rows.filter((row) => !pedigreeTreeParentId(row));
+  treeEl.innerHTML = html`${roots.map((row) => raw(renderNode(row, 0, seen)))}`;
+  const emptyEl = document.getElementById('pedigree-empty');
+  emptyEl.textContent = rows.length ? 'Hech narsa topilmadi.' : "Hozircha hayvonlar yo'q.";
+  emptyEl.classList.toggle('hidden', !!treeEl.children.length);
+
+  const linked = rows.filter((r) => r.mother_id || r.father_id).length;
+  const alive = rows.filter((r) => !r.died_at && !r.is_sold).length;
+  document.getElementById('pedigree-summary').textContent = rows.length
+    ? `${rows.length} ta hayvon · tirik ${alive} · ona/otasi ma'lum ${linked} · ildiz ${roots.length}`
+    : '';
+}
+
+function pedigreeRelativeHtml(row, extraMeta) {
+  if (!row) return html`<span class="pedigree-rel unknown">Noma'lum</span>`;
+  const meta = [extraMeta, pedigreeStatus(row)?.label].filter(Boolean).join(' · ');
+  return html`<button type="button" class="pedigree-rel ${row.died_at || row.is_sold ? 'gone' : ''}" data-pick="${row.id}">
+    ${pedigreeSexMark(row)}
+    <span class="pedigree-rel-text">
+      <span><strong>${row.tag_number}</strong>${row.name && row.name !== row.tag_number ? html` ${row.name}` : ''}</span>
+      ${meta ? html`<span class="pedigree-rel-meta">${meta}</span>` : ''}
+    </span>
+  </button>`;
+}
+
+function renderPedigreeDetail() {
+  const detailEl = document.getElementById('pedigree-detail');
+  if (!detailEl) return;
+  const row = pedigreeState.byId.get(pedigreeState.selectedId);
+  if (!row) {
+    detailEl.innerHTML = html`<div class="pedigree-detail-empty">
+      <span class="pedigree-detail-empty-icon" aria-hidden="true">${ICONS.tree}</span>
+      <p>Hayvonni tanlang - onasi, otasi va qo'zilari shu yerda ko'rinadi.</p>
+    </div>`;
+    return;
+  }
+  const get = (id) => (id ? pedigreeState.byId.get(id) : null);
+  const mother = get(row.mother_id);
+  const father = get(row.father_id);
+  const children = pedigreeState.childrenOf.get(row.id) || [];
+  const grandchildren = children.reduce((sum, child) => sum + (pedigreeState.childrenOf.get(child.id) || []).length, 0);
+  const descendants = livestockDescendantIds(pedigreeState.childrenOf, row.id).size;
+  const siblingsBy = mother ? 'mother_id' : father ? 'father_id' : null;
+  const siblings = siblingsBy
+    ? (pedigreeState.childrenOf.get(row[siblingsBy]) || []).filter((r) => r.id !== row.id && r[siblingsBy] === row[siblingsBy])
+    : [];
+  const status = pedigreeStatus(row);
+  const sourceLabel = { birth: "Tug'ish hujjatidan", manual: "Qo'lda belgilangan" }[row.parent_source] || "Noma'lum";
+  const expectedFather = get(row.expected_father_id);
+  const canEditParents = row.parent_source !== 'birth' && canDo('edit');
+  const ancestor = (label, animal, cls) => html`<div class="pa-cell ${cls}">
+    <span class="pa-label">${label}</span>
+    ${pedigreeRelativeHtml(animal, animal ? pedigreeDateLabel(animal) : '')}
+  </div>`;
+
+  detailEl.innerHTML = html`
+    <div class="pedigree-detail-head">
+      <span class="pedigree-avatar sex-${row.sex}" aria-hidden="true">${row.sex === 'qochqor' ? '♂' : '♀'}</span>
+      <div class="pedigree-detail-title">
+        <h3><strong>${row.tag_number}</strong>${row.name && row.name !== row.tag_number ? html` ${row.name}` : ''}</h3>
+        <span class="pedigree-detail-meta">${[LIVESTOCK_SEX_LABELS[row.sex], row.breed, row.color].filter(Boolean).join(' · ')}</span>
+      </div>
+      <span class="pedigree-chip ${status ? status.tone : 'alive'}">${status ? status.label : 'Partiyada'}</span>
+    </div>
+    <dl class="pedigree-facts">
+      ${row.birth_date ? html`<div><dt>Tug'ilgan</dt><dd>${livestockDateLabel(row.birth_date)}</dd></div>` : ''}
+      ${!row.birth_date && row.arrived_on ? html`<div><dt>Kelgan</dt><dd>${livestockDateLabel(row.arrived_on)}</dd></div>` : ''}
+      ${row.batch_name ? html`<div><dt>Partiya</dt><dd>${row.batch_name}</dd></div>` : ''}
+      <div><dt>Ona/ota</dt><dd>${sourceLabel}</dd></div>
+      ${
+        row.expected_birth_date
+          ? html`<div><dt>Tug'ishi kutilmoqda</dt><dd>${livestockDateLabel(row.expected_birth_date)}${expectedFather ? ` · otasi ${expectedFather.tag_number}` : ''}</dd></div>`
+          : ''
+      }
+    </dl>
+
+    <div class="pedigree-section-head">
+      <h4>Ajdodlari</h4>
+      ${canEditParents ? html`<button type="button" class="secondary-btn pedigree-edit-btn" data-edit-parents="${row.id}">${ICONS.edit} Onasi/otasini belgilash</button>` : ''}
+    </div>
+    <div class="pedigree-ancestors">
+      ${ancestor('Onasi', mother, 'pa-parent pa-mother')}
+      ${ancestor('Buvisi (ona tomondan)', get(mother?.mother_id), 'pa-grand pa-m1')}
+      ${ancestor('Bobosi (ona tomondan)', get(mother?.father_id), 'pa-grand pa-m2')}
+      ${ancestor('Otasi', father, 'pa-parent pa-father')}
+      ${ancestor('Buvisi (ota tomondan)', get(father?.mother_id), 'pa-grand pa-f1')}
+      ${ancestor('Bobosi (ota tomondan)', get(father?.father_id), 'pa-grand pa-f2')}
+    </div>
+
+    <div class="pedigree-section-head">
+      <h4>${row.sex === 'qochqor' ? "Qo'zilari (otasi)" : "Qo'zilari"} <span class="pedigree-section-count">${children.length}</span></h4>
+      ${grandchildren ? html`<span class="pedigree-section-note">nevaralari ${grandchildren} · jami avlodi ${descendants}</span>` : ''}
+    </div>
+    ${
+      children.length
+        ? html`<div class="pedigree-relatives">${children.map((child) => {
+            const other = get(row.sex === 'qochqor' ? child.mother_id : child.father_id);
+            const otherLabel = other ? `${row.sex === 'qochqor' ? 'onasi' : 'otasi'} ${other.tag_number}` : '';
+            return pedigreeRelativeHtml(child, [pedigreeDateLabel(child), otherLabel].filter(Boolean).join(' · '));
+          })}</div>`
+        : html`<p class="pedigree-none">Hali qo'zisi yo'q.</p>`
+    }
+
+    ${
+      siblings.length
+        ? html`<div class="pedigree-section-head"><h4>${siblingsBy === 'mother_id' ? 'Bir onadan' : 'Bir otadan'} <span class="pedigree-section-count">${siblings.length}</span></h4></div>
+          <div class="pedigree-relatives">${siblings.map((sibling) => pedigreeRelativeHtml(sibling, pedigreeDateLabel(sibling)))}</div>`
+        : ''
+    }
+  `;
+}
+
+function selectPedigreeAnimal(id, { reveal = false } = {}) {
+  if (!pedigreeState.byId.has(id)) return;
+  pedigreeState.selectedId = id;
+  if (reveal) pedigreeAncestorIds(id).forEach((ancestorId) => pedigreeState.expanded.add(ancestorId));
+  drawPedigreeTree();
+  renderPedigreeDetail();
+  if (reveal) {
+    document.querySelector(`#pedigree-tree .pedigree-node[data-id="${id}"] > .pedigree-row`)?.scrollIntoView({ block: 'center' });
+  }
+  // Tor ekranda karta daraxt ostida - tanlangach ko'rinsin.
+  if (window.matchMedia('(max-width: 1100px)').matches) {
+    document.getElementById('pedigree-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+async function loadLivestockPedigree() {
+  if (!reportsPedigreePanelEl) return;
+  if (!reportsPedigreePanelEl.dataset.wired) {
+    reportsPedigreePanelEl.dataset.wired = '1';
+    document.getElementById('pedigree-search').addEventListener('input', drawPedigreeTree);
+    document.getElementById('pedigree-status').addEventListener('change', drawPedigreeTree);
+    document.getElementById('pedigree-expand-all').addEventListener('click', () => {
+      pedigreeState.childrenOf.forEach((_, id) => pedigreeState.expanded.add(id));
+      drawPedigreeTree();
+    });
+    document.getElementById('pedigree-collapse-all').addEventListener('click', () => {
+      pedigreeState.expanded.clear();
+      drawPedigreeTree();
+    });
+    reportsPedigreePanelEl.addEventListener('click', (event) => {
+      const toggle = event.target.closest('[data-toggle]');
+      if (toggle) {
+        const id = Number(toggle.dataset.toggle);
+        if (pedigreeState.expanded.has(id)) pedigreeState.expanded.delete(id);
+        else pedigreeState.expanded.add(id);
+        drawPedigreeTree();
+        return;
+      }
+      const editBtn = event.target.closest('[data-edit-parents]');
+      if (editBtn) {
+        openPedigreeParentsModal(Number(editBtn.dataset.editParents));
+        return;
+      }
+      const pick = event.target.closest('[data-pick]');
+      if (pick) {
+        // Kartadagi qarindosh bosilsa - daraxtda ham ochib ko'rsatamiz.
+        selectPedigreeAnimal(Number(pick.dataset.pick), { reveal: !!pick.closest('#pedigree-detail') });
+      }
+    });
+  }
+  const rows = await apiRequest('/api/livestock-pedigree');
+  pedigreeState.rows = rows;
+  pedigreeState.byId = new Map(rows.map((r) => [r.id, r]));
+  pedigreeState.childrenOf = pedigreeChildrenIndex(rows);
+  if (!pedigreeState.byId.has(pedigreeState.selectedId)) pedigreeState.selectedId = null;
+  if (pedigreeState.revealSelected && pedigreeState.selectedId) {
+    pedigreeState.revealSelected = false;
+    selectPedigreeAnimal(pedigreeState.selectedId, { reveal: true });
+    return;
+  }
+  drawPedigreeTree();
+  renderPedigreeDetail();
+}
+
+// Ma'lumotlar > Hayvonlar qatoridagi "Shajara" tugmasi.
+function openPedigreeFor(animalId) {
+  pedigreeState.selectedId = animalId;
+  pedigreeState.revealSelected = true;
+  setActiveView('reports');
+  switchReportsTab('pedigree');
+}
+
+// Shajara kartasidan ona/otani belgilash (faqat shu ikkisi -
+// PUT /api/livestock-animals/:id/parents).
+const pedigreeParentsModalEl = document.getElementById('pedigree-parents-modal-overlay');
+let pedigreeParentsAnimalId = null;
+
+function closePedigreeParentsModal() {
+  pedigreeParentsModalEl?.classList.add('hidden');
+  pedigreeParentsAnimalId = null;
+}
+
+function openPedigreeParentsModal(animalId) {
+  const row = pedigreeState.byId.get(animalId);
+  if (!row || !pedigreeParentsModalEl) return;
+  pedigreeParentsAnimalId = animalId;
+  document.getElementById('pedigree-parents-animal').textContent = `${LIVESTOCK_SEX_LABELS[row.sex] || ''}: ${livestockAnimalLabel(row)}`;
+  document.getElementById('pedigree-parents-mother').innerHTML = livestockParentOptionsHtml(pedigreeState.rows, row.id, 'qoy', row.mother_id);
+  document.getElementById('pedigree-parents-father').innerHTML = livestockParentOptionsHtml(pedigreeState.rows, row.id, 'qochqor', row.father_id);
+  document.getElementById('pedigree-parents-error').textContent = '';
+  pedigreeParentsModalEl.classList.remove('hidden');
+}
+
+document.getElementById('pedigree-parents-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!pedigreeParentsAnimalId) return;
+  const submitBtn = event.target.querySelector('button[type="submit"]');
+  submitBtn.disabled = true;
+  try {
+    const value = (id) => document.getElementById(id).value;
+    await apiRequest(`/api/livestock-animals/${pedigreeParentsAnimalId}/parents`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        motherId: value('pedigree-parents-mother') ? Number(value('pedigree-parents-mother')) : null,
+        fatherId: value('pedigree-parents-father') ? Number(value('pedigree-parents-father')) : null,
+      }),
+    });
+    const id = pedigreeParentsAnimalId;
+    closePedigreeParentsModal();
+    pedigreeState.selectedId = id;
+    pedigreeState.revealSelected = true;
+    await loadLivestockPedigree();
+  } catch (error) {
+    document.getElementById('pedigree-parents-error').textContent = error.message;
+  } finally {
+    submitBtn.disabled = false;
+  }
+});
+document.getElementById('pedigree-parents-cancel')?.addEventListener('click', closePedigreeParentsModal);
+document.getElementById('pedigree-parents-modal-close')?.addEventListener('click', closePedigreeParentsModal);
+pedigreeParentsModalEl?.addEventListener('click', (event) => {
+  if (event.target === pedigreeParentsModalEl) closePedigreeParentsModal();
+});
 
 // Barcha valyutalarni KOMPANIYA VALYUTASIGA aylantirish uchun "Kurs"
 // ro'yxatidagi (currency_rates) kurslar bir marta olib kesh qilinadi -
@@ -3221,6 +3628,7 @@ function switchReportsTab(reportTab) {
   reportsLivestockPanelEl?.classList.toggle('hidden', reportTab !== 'livestock');
   reportsBreedingPanelEl?.classList.toggle('hidden', reportTab !== 'breeding');
   reportsAnimalsPanelEl?.classList.toggle('hidden', reportTab !== 'animals');
+  reportsPedigreePanelEl?.classList.toggle('hidden', reportTab !== 'pedigree');
   reportsProductLedgerPanelEl?.classList.toggle('hidden', reportTab !== 'product-ledger');
   reportsCashLedgerPanelEl?.classList.toggle('hidden', reportTab !== 'cash-ledger');
 
@@ -3234,6 +3642,8 @@ function switchReportsTab(reportTab) {
     loadLivestockBreedingReport();
   } else if (reportTab === 'animals') {
     loadLivestockAnimalsReport();
+  } else if (reportTab === 'pedigree') {
+    loadLivestockPedigree();
   } else if (reportTab === 'product-ledger') {
     loadProductLedger();
   } else if (reportTab === 'cash-ledger') {
@@ -3324,6 +3734,10 @@ const RESOURCE_CONFIG = {
       { key: 'breed', dbKey: 'breed', label: 'Zoti', type: 'text', excludeFromName: true },
       { key: 'color', dbKey: 'color', label: 'Rangi', type: 'text', excludeFromName: true },
       { key: 'arrivalDate', dbKey: 'arrival_date', label: 'Qachon kelgani', type: 'date', excludeFromName: true },
+      // Shajara: Tug'ish hujjatisiz kiritilgan hayvonga qo'lda. Tug'ilgan
+      // qo'zida o'sha hujjatdan - forma faqat ko'rsatadi (yubormaydi).
+      { key: 'motherId', dbKey: 'mother_id', label: 'Onasi', type: 'livestock-parent', parentSex: 'qoy', excludeFromName: true },
+      { key: 'fatherId', dbKey: 'father_id', label: 'Otasi', type: 'livestock-parent', parentSex: 'qochqor', excludeFromName: true },
     ],
   },
   warehouses: {
@@ -3535,6 +3949,10 @@ async function renderLookupFormFields(config, row, container, idPrefix) {
 
   const parentSelectsByKey = {};
 
+  // Ona/ota tanlovi uchun kompaniyaning hayvonlari - formaga bir marta.
+  let pedigreeRowsPromise = null;
+  const pedigreeRowsForForm = () => (pedigreeRowsPromise ||= apiRequest('/api/livestock-pedigree'));
+
   for (const parent of config.parents) {
     const parentRows = await apiRequest(`/api/${parent.source}`);
     const field = document.createElement('div');
@@ -3579,6 +3997,26 @@ async function renderLookupFormFields(config, row, container, idPrefix) {
       fieldsEl.appendChild(field);
       if (row && row[extra.dbKey] != null) select.value = row[extra.dbKey];
       if (!extra.excludeFromName) autoNameInputs.push(select);
+      continue;
+    }
+    if (extra.type === 'livestock-parent') {
+      const animals = await pedigreeRowsForForm();
+      const selectedId = row ? row[extra.dbKey] ?? null : null;
+      if (row?.is_born) {
+        // Tug'ish hujjatidan - o'zgartirilmaydi, yig'uvchi disabled'ni o'tkazib yuboradi.
+        const parentRow = animals.find((a) => a.id === selectedId);
+        field.innerHTML = html`<label for="${fieldId}">${extra.label}</label><select id="${fieldId}" disabled><option>${
+          parentRow ? livestockAnimalLabel(parentRow) : "Noma'lum"
+        }</option></select><p class="form-hint">Tug'ish hujjatidan</p>`;
+      } else {
+        field.innerHTML = html`<label for="${fieldId}">${extra.label}</label><select id="${fieldId}">${livestockParentOptionsHtml(
+          animals,
+          row ? row.id : null,
+          extra.parentSex,
+          selectedId
+        )}</select>`;
+      }
+      fieldsEl.appendChild(field);
       continue;
     }
     if (extra.type === 'directions-multiselect') {
@@ -3729,6 +4167,11 @@ function collectLookupFormPayload(config, container, idPrefix) {
       payload[extra.key] = Array.from(
         fieldsEl.querySelectorAll(`#${prefix}${extra.key} input[type="checkbox"]:checked`)
       ).map((checkbox) => Number(checkbox.value));
+      return;
+    }
+    if (extra.type === 'livestock-parent') {
+      const selectEl = fieldsEl.querySelector(`#${prefix}${extra.key}`);
+      if (selectEl && !selectEl.disabled) payload[extra.key] = selectEl.value ? Number(selectEl.value) : null;
       return;
     }
     const value = fieldsEl.querySelector(`#${prefix}${extra.key}`).value;
@@ -4344,6 +4787,12 @@ function collectFormPayload(config) {
       }));
       return;
     }
+    if (extra.type === 'livestock-parent') {
+      // Tug'ilgan qo'zida maydon disabled - kalit umuman yuborilmaydi.
+      const selectEl = dataFormFieldsEl.querySelector(`#data-field-${extra.key}`);
+      if (selectEl && !selectEl.disabled) payload[extra.key] = selectEl.value ? Number(selectEl.value) : null;
+      return;
+    }
     const value = dataFormFieldsEl.querySelector(`#data-field-${extra.key}`).value;
     if (extra.type === 'number') {
       payload[extra.key] = value ? Number(value) : null;
@@ -4432,12 +4881,17 @@ function getRowMeta(config, row) {
       .join(' · ');
   }
   if (activeResource === 'livestock-animals') {
+    const tagOf = (id) => (id ? currentResourceRows.find((r) => r.id === id)?.tag_number : null);
+    const motherTag = tagOf(row.mother_id);
+    const fatherTag = tagOf(row.father_id);
     return [
       `№${row.tag_number}`,
       LIVESTOCK_SEX_LABELS[row.sex],
       row.breed,
       row.color,
       row.arrival_date ? livestockDateLabel(row.arrival_date) : null,
+      motherTag ? `onasi ${motherTag}` : null,
+      fatherTag ? `otasi ${fatherTag}` : null,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -4505,6 +4959,8 @@ function renderResourceRow(config, row) {
   const counterpartyType = COUNTERPARTY_RESOURCE_TYPE[activeResource];
   const balanceBtnHtml = counterpartyType
     ? html`<button type="button" class="item-icon-btn" data-action="balance" data-id="${row.id}" title="Balans spravkasi" aria-label="Balans spravkasi">${ICONS.fileText}</button>`
+    : activeResource === 'livestock-animals'
+    ? html`<button type="button" class="item-icon-btn" data-action="pedigree" data-id="${row.id}" title="Shajara" aria-label="Shajara">${ICONS.tree}</button>`
     : '';
 
   const li = document.createElement('li');
@@ -4596,6 +5052,11 @@ async function handleDataListClick(event) {
   if (action === 'balance') {
     const counterpartyType = COUNTERPARTY_RESOURCE_TYPE[activeResource];
     if (counterpartyType) await openBalanceStatement(counterpartyType, row.id, row.name);
+    return;
+  }
+
+  if (action === 'pedigree') {
+    openPedigreeFor(row.id);
     return;
   }
 
@@ -11222,6 +11683,8 @@ async function refreshCurrentView() {
         await loadLivestockBreedingReport();
       } else if (activeReportsTab === 'animals') {
         await loadLivestockAnimalsReport();
+      } else if (activeReportsTab === 'pedigree') {
+        await loadLivestockPedigree();
       } else if (activeReportsTab === 'product-ledger') {
         await loadProductLedger();
       } else if (activeReportsTab === 'cash-ledger') {

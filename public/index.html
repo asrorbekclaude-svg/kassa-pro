@@ -9,7 +9,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236366f1'/%3E%3Ctext x='16' y='22' font-size='16' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3EK%3C/text%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="styles.css?v=20261109g" />
+    <link rel="stylesheet" href="styles.css?v=20261116a" />
   </head>
   <body>
     <div class="login-overlay" id="login-overlay">
@@ -553,6 +553,7 @@
                   <button type="button" class="doc-type-card" data-report="livestock"><span class="grp-ico tone-pink" data-icon="layers" aria-hidden="true"></span>Partiya hisoboti</button>
                   <button type="button" class="doc-type-card" data-report="breeding"><span class="grp-ico tone-red" data-icon="heart" aria-hidden="true"></span>Ko'payish hisoboti</button>
                   <button type="button" class="doc-type-card" data-report="animals"><span class="grp-ico tone-orange" data-icon="paw" aria-hidden="true"></span>Hayvonlar hisoboti</button>
+                  <button type="button" class="doc-type-card" data-report="pedigree"><span class="grp-ico tone-teal" data-icon="tree" aria-hidden="true"></span>Shajara</button>
                   <button type="button" class="doc-type-card" data-report="product-ledger"><span class="grp-ico tone-amber" data-icon="box" aria-hidden="true"></span>Mahsulot sverkasi</button>
                   <button type="button" class="doc-type-card" data-report="cash-ledger"><span class="grp-ico tone-teal" data-icon="list" aria-hidden="true"></span>Kassa sverkasi</button>
                   <button type="button" class="doc-type-card" data-report="other"><span class="grp-ico tone-violet" data-icon="chart" aria-hidden="true"></span>Boshqa hisobotlar</button>
@@ -845,6 +846,39 @@
                   </div>
                 </div>
 
+                <div id="reports-pedigree-panel" class="hidden">
+                  <div class="content-card">
+                    <div class="panel-header">
+                      <h2>Hayvonlar shajarasi</h2>
+                    </div>
+                    <div class="pedigree-toolbar">
+                      <div class="form-field">
+                        <label for="pedigree-search">Qidirish</label>
+                        <input type="text" id="pedigree-search" placeholder="Raqam yoki nom" />
+                      </div>
+                      <div class="form-field">
+                        <label for="pedigree-status">Holati</label>
+                        <select id="pedigree-status">
+                          <option value="">Hammasi</option>
+                          <option value="alive">Faqat tiriklar</option>
+                        </select>
+                      </div>
+                      <div class="pedigree-toolbar-actions">
+                        <button type="button" class="secondary-btn" id="pedigree-expand-all">Hammasini ochish</button>
+                        <button type="button" class="secondary-btn" id="pedigree-collapse-all">Yig'ish</button>
+                      </div>
+                    </div>
+                    <p class="item-meta" id="pedigree-summary"></p>
+                    <div class="pedigree-layout">
+                      <div class="pedigree-tree-wrap">
+                        <ul class="pedigree-tree" id="pedigree-tree"></ul>
+                        <p class="empty-state hidden" id="pedigree-empty">Hozircha hayvonlar yo'q.</p>
+                      </div>
+                      <aside class="pedigree-detail" id="pedigree-detail" aria-live="polite"></aside>
+                    </div>
+                  </div>
+                </div>
+
                 <div id="reports-product-ledger-panel" class="hidden">
                   <div class="balance-filters">
                     <div class="form-field">
@@ -1059,6 +1093,34 @@
       </div>
     </div>
 
+    <div class="modal-overlay hidden" id="pedigree-parents-modal-overlay">
+      <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="pedigree-parents-modal-title">
+        <div class="modal-header">
+          <h3 id="pedigree-parents-modal-title">Onasi va otasi</h3>
+          <button type="button" class="modal-close-btn" id="pedigree-parents-modal-close" aria-label="Yopish">✕</button>
+        </div>
+        <form class="data-form" id="pedigree-parents-form">
+          <p class="pedigree-parents-animal" id="pedigree-parents-animal"></p>
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="pedigree-parents-mother">Onasi</label>
+              <select id="pedigree-parents-mother"></select>
+            </div>
+            <div class="form-field">
+              <label for="pedigree-parents-father">Otasi</label>
+              <select id="pedigree-parents-father"></select>
+            </div>
+          </div>
+          <p class="form-hint">Faqat shajara uchun - tannarxga ta'sir qilmaydi.</p>
+          <p class="form-error" id="pedigree-parents-error"></p>
+          <div class="form-actions">
+            <button type="submit" class="primary-btn">Saqlash</button>
+            <button type="button" class="secondary-btn" id="pedigree-parents-cancel">Bekor qilish</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <div class="modal-overlay hidden" id="confirm-modal-overlay">
       <div class="modal-dialog confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title">
         <div class="modal-header">
@@ -1119,6 +1181,6 @@
       </div>
     </div>
 
-    <script src="app.js?v=20261109g"></script>
+    <script src="app.js?v=20261116a"></script>
   </body>
 </html>
